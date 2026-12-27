@@ -8,7 +8,7 @@ use std::process::{Command, ExitCode};
 
 const STARTUP: &str = include_str!("startup.s");
 
-const USAGE: &str = "Usage: n64rom <inspect-spec|emit-linker-script|emit-raw> <spec> [-I <dir> ...]\n       n64rom emit-startup\n       n64rom build -r <rom> -e <elf> [-s <megabits>] <spec> [-I <dir> ...]\n       n64rom fix-header <rom> ...";
+const USAGE: &str = "Usage: n64rom <inspect-spec|emit-linker-script|emit-raw> <spec> [-I <dir> ...]\n       n64rom emit-startup\n       n64rom build -r <rom> -e <elf> [-s <megabits>] [-o] <spec> [-I <dir> ...]\n       n64rom fix-header <rom> ...";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os();

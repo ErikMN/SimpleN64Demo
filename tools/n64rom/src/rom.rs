@@ -13,7 +13,7 @@ const MAX_SIZE: usize = 64 * 1024 * 1024;
 pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     if legacy && (args == ["--help"] || args.is_empty()) {
         println!(
-            "Usage: mild [-D name[=value]] [-I dir] [-U name] [-m] [-s megabits] [-r rom] [-e elf] spec"
+            "Usage: mild [-D name[=value]] [-I dir] [-U name] [-m] [-o] [-s megabits] [-r rom] [-e elf] spec"
         );
         return Ok(());
     }
@@ -22,6 +22,12 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     let (mut spec_file, mut rom_file, mut elf_file) = (None, None, None);
     let mut minimum = 0;
     let mut print_map = false;
+    // KMC MILD reports a warning for overlays. New builds reject overlap unless requested.
+    let mut overlap = if legacy {
+        elf::RamOverlap::Warn
+    } else {
+        elf::RamOverlap::Reject
+    };
     while let Some(arg) = args.next() {
         let next = |args: &mut std::slice::Iter<'_, std::ffi::OsString>| {
             args.next()
@@ -44,6 +50,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
                 cpp.arg(arg).arg(next(&mut args)?);
             }
             Some("-m") => print_map = true,
+            Some("-o") => overlap = elf::RamOverlap::Ignore,
             _ if [b"-I", b"-D", b"-U"]
                 .iter()
                 .any(|prefix| arg.as_encoded_bytes().starts_with(*prefix)) =>
@@ -102,7 +109,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         .arg(&elf))?;
     let elf_bytes = read_limited(&elf, 2 * MAX_SIZE)?;
     // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
-    elf::validate(&elf_bytes, &layout.sections)?;
+    elf::validate(&elf_bytes, &layout.sections, overlap)?;
     let mut objcopy = Command::new("mips64-elf-objcopy");
     objcopy.args(["-O", "binary", "-j", ".startup", "-j", ".n64.*"]);
     if !layout.raw_assembly.is_empty() {

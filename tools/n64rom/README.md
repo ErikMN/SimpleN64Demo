@@ -31,6 +31,10 @@ PATH="$compat:$PATH" make FINAL=YES MAKEROM=mild
 ```
 
 The `mild` entry point accepts the common ROM build options, including `-m` for a linker map.
+Like KMC MILD, it warns about overlapping RAM addresses without stopping the build.
+The native `n64rom build` command rejects overlaps by default.
+Pass `-o` to either command for intentional overlays that share RAM but are loaded at different times.
+
 The `makemask` entry point updates the checksums in an existing big-endian ROM that uses the installed `boot.6102`.
 It does not replace the boot code. New ROMs from `n64rom` already have these checksums.
 

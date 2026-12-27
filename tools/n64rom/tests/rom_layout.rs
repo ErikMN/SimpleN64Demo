@@ -165,3 +165,74 @@ beginwave name "demo" include "boot" endwave
     );
     assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
 }
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn overlays_share_ram_but_keep_distinct_rom_bytes() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write(
+        "spec",
+        r#"
+beginseg name "boot" flags BOOT OBJECT entry boot stack 0x80020000 include "boot.o" endseg
+beginseg name "first" flags OBJECT after "boot" align 32 include "first.o" endseg
+beginseg name "second" flags OBJECT after "boot" align 32 include "second.o" endseg
+beginwave name "demo" include "boot" include "first" include "second" endwave
+"#,
+    );
+    for (name, source) in [
+        ("boot", ".text\n.globl boot\nboot:\n nop\n"),
+        ("first", ".data\n.word 0x11223344\n"),
+        ("second", ".data\n.word 0x55667788\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let build = ["-r", "demo.n64", "-e", "demo.elf", "spec"];
+    let result = dir.run(tool, &[&["build"][..], &build].concat());
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("memory overlap"));
+    assert!(!dir.0.join("demo.n64").exists());
+
+    let mild = dir.0.join("mild");
+    std::os::unix::fs::symlink(tool, &mild).unwrap();
+    let result = dir.run(mild.to_str().unwrap(), &build);
+    assert!(String::from_utf8_lossy(&result.stderr).contains("warning: memory overlap"));
+    stdout(result);
+    let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+    let symbols = stdout(dir.run("mips64-elf-nm", &["demo.elf"]));
+    let symbol = |name| {
+        let line = symbols
+            .lines()
+            .find(|line| line.split_whitespace().last() == Some(name))
+            .unwrap();
+        usize::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
+    };
+    assert_eq!(symbol("_firstSegmentStart"), symbol("_secondSegmentStart"));
+    let first = symbol("_firstSegmentRomStart");
+    let second = symbol("_secondSegmentRomStart");
+    assert!(second >= symbol("_firstSegmentRomEnd"));
+    assert_eq!(&rom[first..first + 4], &[0x11, 0x22, 0x33, 0x44]);
+    assert_eq!(&rom[second..second + 4], &[0x55, 0x66, 0x77, 0x88]);
+
+    for (command, prefix) in [
+        (tool, &["build", "-o"][..]),
+        (mild.to_str().unwrap(), &["-o"][..]),
+    ] {
+        let result = dir.run(command, &[prefix, &build].concat());
+        assert!(!String::from_utf8_lossy(&result.stderr).contains("memory overlap"));
+        stdout(result);
+        assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
+    }
+}

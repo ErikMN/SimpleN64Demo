@@ -16,7 +16,13 @@ pub fn entry_address(elf: &[u8]) -> Result<u32, String> {
     field32(elf, 24)
 }
 
-pub fn validate(elf: &[u8], expected: &[OutputSection]) -> Result<(), String> {
+pub enum RamOverlap {
+    Reject,
+    Warn,
+    Ignore,
+}
+
+pub fn validate(elf: &[u8], expected: &[OutputSection], overlap: RamOverlap) -> Result<(), String> {
     let bad_header = "invalid ELF32 MIPS section table";
     if elf.get(..7) != Some(b"\x7fELF\x01\x02\x01") || field16(elf, 18)? != 8 {
         return Err("expected a big-endian ELF32 MIPS executable".into());
@@ -71,15 +77,19 @@ pub fn validate(elf: &[u8], expected: &[OutputSection]) -> Result<(), String> {
             .ok_or_else(|| format!("{name}: unsupported address range at {address:#010x}"))?;
         // NOTE: A numbered segment is an RSP slot, not a physical RAM address.
         // A demo can load different ROM assets into that slot at different times.
-        if section.slot.is_some() {
+        if section.slot.is_some() || matches!(overlap, RamOverlap::Ignore) {
             continue;
         }
         for (other, used) in &ranges {
             if range.start < used.end && used.start < range.end {
-                return Err(format!(
+                let message = format!(
                     "memory overlap: {name} and {other} at {:#010x}",
                     range.start.max(used.start)
-                ));
+                );
+                if matches!(overlap, RamOverlap::Reject) {
+                    return Err(message);
+                }
+                eprintln!("n64rom: warning: {message}");
             }
         }
         ranges.push((name, range));
@@ -187,16 +197,17 @@ mod tests {
     #[test]
     fn rejects_allocated_sections_not_in_the_layout() {
         let sections = demo_layout();
-        let error = validate(&fixture(0x8000_0450), &sections[1..]).unwrap_err();
+        let error =
+            validate(&fixture(0x8000_0450), &sections[1..], RamOverlap::Ignore).unwrap_err();
         assert!(error.contains("unsupported allocated ELF section \".n64.main\""));
     }
 
     #[test]
     fn checks_overlap_including_bss_but_allows_adjacent_sections() {
         let sections = demo_layout();
-        assert!(validate(&fixture(0x8000_0450), &sections).is_ok());
+        assert!(validate(&fixture(0x8000_0450), &sections, RamOverlap::Reject).is_ok());
         for address in [0x8000_0440, 0xa000_0440] {
-            let error = validate(&fixture(address), &sections).unwrap_err();
+            let error = validate(&fixture(address), &sections, RamOverlap::Reject).unwrap_err();
             assert!(error.contains("memory overlap"));
         }
     }
@@ -209,7 +220,7 @@ mod tests {
         bytes[main_address..main_address + 4].copy_from_slice(&address.to_be_bytes());
         let mut layout = demo_layout();
         layout.iter_mut().for_each(|section| section.slot = Some(3));
-        assert!(validate(&bytes, &layout).is_ok());
+        assert!(validate(&bytes, &layout, RamOverlap::Reject).is_ok());
     }
 
     #[test]
