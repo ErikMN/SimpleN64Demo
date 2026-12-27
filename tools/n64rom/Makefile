@@ -6,7 +6,7 @@ INCLUDE_DIR ?=
 TOOLCHAIN_BIN ?= ../../n64chain/tools/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help build test test-demos install inspect-spec emit-linker-script emit-startup
+.PHONY: help build test test-demos install inspect-spec emit-linker-script emit-raw emit-startup
 .PHONY: rustfmt rustfmt-check clippy
 
 help:
@@ -20,6 +20,7 @@ help:
 	  'install             Install n64rom and boot data in TOOLCHAIN_BIN' \
 	  'inspect-spec        Show the segments and waves in SPEC' \
 	  'emit-linker-script  Print a GNU ld script for SPEC' \
+	  'emit-raw            Print assembly that includes the RAW assets' \
 	  'emit-startup        Print MIPS startup assembly' \
 	  '' \
 	  'SPEC defaults to SimpleN64Demo/spec.' \
@@ -43,7 +44,7 @@ test:
 test-demos:
 	@$(PYTHON) tests/build_demos.py --cargo "$(CARGO)" --toolchain "$(abspath $(TOOLCHAIN_BIN)/../..)" --match "$(DEMO)"
 
-inspect-spec emit-linker-script:
+inspect-spec emit-linker-script emit-raw:
 	@cd ../.. && PATH="$(abspath $(TOOLCHAIN_BIN)):$$PATH" \
 	  ROOT="$${ROOT:-$$PWD/n64chain/N64_SDK/ultra}" \
 	  $(CARGO) run --quiet --manifest-path tools/n64rom/Cargo.toml -- \

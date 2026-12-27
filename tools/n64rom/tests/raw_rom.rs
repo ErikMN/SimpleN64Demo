@@ -1,0 +1,121 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const SPEC: &str = r#"
+beginseg name "boot" flags BOOT OBJECT entry boot stack 0x80020000 include "boot.o" endseg
+beginseg name "repeat" flags RAW include "shared data.bin" endseg
+beginseg name "object" flags OBJECT address 0x80010000 include "data.o" endseg
+beginseg name "asset" flags RAW align 64 maxsize 5 include "shared data.bin" include "tail.bin" endseg
+beginwave name "demo" include "boot" include "asset" include "object" include "repeat" endwave
+"#;
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("n64rom-raw-{}-{nonce}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, name: &str, data: impl AsRef<[u8]>) {
+        fs::write(self.0.join(name), data).unwrap();
+    }
+
+    fn run(&self, program: &str, args: &[&str]) -> Output {
+        Command::new(program)
+            .current_dir(&self.0)
+            .env("N64ROM_IPL3", self.0.join("fixture.ipl3"))
+            .args(args)
+            .output()
+            .unwrap_or_else(|error| panic!("{program}: {error}"))
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn stdout(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn packs_raw_files_in_wave_order_without_allocating_ram() {
+    let dir = Fixture::new();
+    dir.write("spec", SPEC);
+    dir.write("boot.s", ".text\n.globl boot\nboot:\n nop\n");
+    dir.write("data.s", ".data\n.word 0xcafebabe\n");
+    dir.write("shared data.bin", [0x11, 0x22, 0x33]);
+    dir.write("tail.bin", [0x44, 0x55]);
+    dir.write("fixture.ipl3", [0; 4032]);
+
+    for (input, output) in [("boot.s", "boot.o"), ("data.s", "data.o")] {
+        stdout(dir.run(
+            "mips64-elf-as",
+            &["-EB", "-march=vr4300", "-mabi=32", "-o", output, input],
+        ));
+    }
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let build = ["build", "-r", "demo.n64", "-e", "demo.elf", "spec"];
+    stdout(dir.run(tool, &build));
+
+    let symbols = stdout(dir.run("mips64-elf-nm", &["demo.elf"]));
+    let symbols: HashMap<_, _> = symbols
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let value = usize::from_str_radix(fields.next()?, 16).ok()?;
+            fields.next()?;
+            Some((fields.next()?, value))
+        })
+        .collect();
+    let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+    let (a, b) = (
+        symbols["_assetSegmentRomStart"],
+        symbols["_assetSegmentRomEnd"],
+    );
+    let object = symbols["_objectSegmentRomStart"];
+    let (c, d) = (
+        symbols["_repeatSegmentRomStart"],
+        symbols["_repeatSegmentRomEnd"],
+    );
+    assert_eq!(a % 64, 0);
+    assert_eq!(&rom[a..b], &[0x11, 0x22, 0x33, 0x44, 0x55]);
+    assert_eq!(object, b.next_multiple_of(16));
+    assert!(rom[b..object].iter().all(|&byte| byte == 0));
+    assert_eq!(&rom[object..object + 4], &[0xca, 0xfe, 0xba, 0xbe]);
+    assert_eq!(c, symbols["_objectSegmentRomEnd"]);
+    assert_eq!(&rom[c..d], &[0x11, 0x22, 0x33]);
+
+    let sections = stdout(dir.run("mips64-elf-objdump", &["-h", "demo.elf"]));
+    for name in [".n64raw.asset", ".n64raw.repeat"] {
+        let flags = sections
+            .lines()
+            .skip_while(|line| !line.contains(name))
+            .nth(1)
+            .unwrap();
+        assert!(!flags.contains("ALLOC") && !flags.contains("LOAD"));
+    }
+
+    dir.write("spec", SPEC.replace("maxsize 5", "maxsize 4"));
+    let result = dir.run(tool, &build);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("asset exceeds maxsize"));
+    assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
+}

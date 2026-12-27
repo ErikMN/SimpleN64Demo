@@ -7,6 +7,8 @@ Read this when changing the linker script, startup code, or ROM writer.
   keep the gap between startup and BOOT the same in ROM and RAM.
 - A segment's RAM address is not generally its ROM offset. The plain demo uses
   `_staticSegmentRomStart` to copy data from the cartridge and `_codeSegmentEnd` to find room for it in RAM.
+- RAW segments contain bytes copied from files in the spec. They have ROM offsets, not RAM addresses.
+  The two ROM symbols enclose the asset bytes, not the padding before the next segment.
 - BSS has an address and size in RAM but no ROM payload. Include it in overlap checks.
   The startup code clears only the BOOT segment's BSS and must work when that range is empty.
   The entry must point to a word-aligned instruction in BOOT text, and the stack must be 8-byte aligned.

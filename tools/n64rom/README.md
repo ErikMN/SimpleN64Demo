@@ -34,7 +34,8 @@ The `mild` entry point accepts the common ROM build options, including `-m` for 
 The `makemask` entry point updates the checksums in an existing big-endian ROM that uses the installed `boot.6102`.
 It does not replace the boot code. New ROMs from `n64rom` already have these checksums.
 
-This is **not** a full SDK replacement. RAW files, multiple waves, 64DD, and some legacy options are not supported.
+Single-wave builds support OBJECT and RAW segments.
+Multiple waves, 64DD, and some legacy options are not supported.
 
 ## Inspect the build inputs
 
@@ -60,7 +61,8 @@ make -C tools/n64rom inspect-spec SPEC=SimpleN64DemoNusys/spec \
 ```
 
 `emit-linker-script` takes the same overrides. Set `ROOT` if your SDK is not under `n64chain/N64_SDK/ultra`.
-The normal ROM build removes its temporary linker script when it finishes.
+For a spec with RAW segments, `emit-raw` prints the assembly for `raw.o`.
+The normal ROM build assembles this automatically and removes its temporary files when it finishes.
 
 ## Work on the tool
 
@@ -73,7 +75,14 @@ make -C tools/n64rom install
 Use `make -C tools/n64rom rustfmt` to format the Rust code, or `rustfmt-check` to check without editing.
 Run `make -C tools/n64rom clippy` to lint the code and tests.
 
-The tests use the host `cpp` and do not need the SDK. Use `install` after changing the tool to update an existing host export.
+The tests use the host `cpp` and do not need the SDK.
+Use `install` after changing the tool to update an existing host export.
+
+With the MIPS tools on your PATH, you can also run the ROM layout test without the SDK:
+
+```sh
+cargo test --manifest-path tools/n64rom/Cargo.toml --test raw_rom -- --ignored
+```
 
 ### Test SDK compatibility
 

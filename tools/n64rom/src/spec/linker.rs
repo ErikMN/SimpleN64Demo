@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 
 use super::{Block, Kind, Placement, Spec, number};
 use crate::elf::OutputSection;
@@ -8,12 +9,45 @@ const STARTUP_ADDRESS: u32 = 0x8000_0400;
 const BOOT_LOAD_SIZE: usize = 1024 * 1024;
 const ROM_START: usize = crate::rom::CODE_START;
 
-pub fn emit(spec: &Spec<'_>, root: Option<&str>) -> Result<String, String> {
-    Ok(emit_with_startup(spec, root, "startup.o")?.script)
+pub fn emit(spec: &Spec<'_>, root: Option<&str>) -> Result<Layout, String> {
+    const RAW_OBJECT: &str = "raw.o";
+    let layout = emit_with_startup(spec, root, "startup.o", RAW_OBJECT)?;
+    if !layout.raw_assembly.is_empty() {
+        // The standalone commands share an output name. Unlike build, they do not have a
+        // private scratch directory to keep the generated object separate from spec inputs.
+        let generated = resolved_path(RAW_OBJECT);
+        for block in ordered_segments(spec)? {
+            for include in &block.includes {
+                let input = object_path(include.name, root)?;
+                if resolved_path(&input) == generated {
+                    return Err(format!(
+                        "input {input:?} conflicts with generated RAW object {RAW_OBJECT}"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(layout)
+}
+
+fn resolved_path(path: &str) -> PathBuf {
+    let path = Path::new(path);
+    if let Ok(existing) = path.canonicalize() {
+        return existing;
+    }
+    // A generated object need not exist yet. Resolve its parent when possible.
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some((parent, name)) = absolute.parent().zip(absolute.file_name())
+        && let Ok(parent) = parent.canonicalize()
+    {
+        return parent.join(name);
+    }
+    absolute
 }
 
 pub struct Layout {
     pub script: String,
+    pub raw_assembly: String,
     pub sections: Vec<OutputSection>,
 }
 
@@ -21,6 +55,7 @@ pub fn emit_with_startup(
     spec: &Spec<'_>,
     root: Option<&str>,
     startup: &str,
+    raw_object: &str,
 ) -> Result<Layout, String> {
     if spec.blocks.iter().any(|block| block.segment.lba.is_some()) {
         return Err("64DD disk images are not supported (lba in spec)".into());
@@ -52,26 +87,52 @@ pub fn emit_with_startup(
     }];
     let mut used_inputs = HashSet::from([startup]);
     let mut placed = HashMap::new();
+    let mut raw_assembly = String::new();
+    let raw_object = object_path(raw_object, None)?;
     for (index, block) in segments.iter().enumerate() {
         let name = symbol(block.name.ok_or("segment has no name")?)?;
         let flags = block.segment.flags.unwrap_or_default();
         let is_boot = index == 0;
-        if !flags.split_whitespace().any(|flag| flag == "OBJECT")
-            || flags
-                .split_whitespace()
-                .any(|flag| flag != "OBJECT" && !(is_boot && flag == "BOOT"))
-        {
-            return Err(format!(
-                "{name}: only OBJECT segments and one initial BOOT are supported"
-            ));
-        }
-
         let align = block.segment.align.unwrap_or(16);
         if align < 16 || !align.is_power_of_two() {
             return Err(format!(
                 "{name}: alignment must be a power of two of at least 16 bytes"
             ));
         }
+        let raw = flags.is_empty() || flags == "RAW";
+        if raw && !is_boot {
+            if block.segment.placement.is_some() {
+                return Err(format!("{name}: RAW segments have no RAM address"));
+            }
+            if block.includes.is_empty() {
+                return Err(format!("{name}: no RAW files"));
+            }
+            let paths = block
+                .includes
+                .iter()
+                .map(|include| object_path(include.name, root))
+                .collect::<Result<Vec<_>, _>>()?;
+            write_raw(
+                &mut script,
+                &mut raw_assembly,
+                &raw_object,
+                name,
+                align,
+                &paths,
+            );
+            write_size_limit(&mut script, name, "Rom", block.segment.maxsize);
+            continue;
+        }
+        if !flags.split_whitespace().any(|flag| flag == "OBJECT")
+            || flags
+                .split_whitespace()
+                .any(|flag| flag != "OBJECT" && !(is_boot && flag == "BOOT"))
+        {
+            return Err(format!(
+                "{name}: expected OBJECT or RAW. BOOT must also be OBJECT"
+            ));
+        }
+
         let (address, slot) = match block.segment.placement {
             Some(Placement::Address(address)) if address % align == 0 => {
                 (format!("0x{address:08x}"), None)
@@ -92,7 +153,9 @@ pub fn emit_with_startup(
             Some(Placement::After(target)) if !is_boot => {
                 let target = symbol(target)?;
                 let slot = placed.get(target).copied().ok_or_else(|| {
-                    format!("{name}: after {target} must refer to an earlier segment in the wave")
+                    format!(
+                        "{name}: after {target} must refer to an earlier OBJECT segment in the wave"
+                    )
                 })?;
                 (format!("ALIGN(_{target}SegmentEnd, {align})"), slot)
             }
@@ -126,12 +189,7 @@ pub fn emit_with_startup(
             writeln!(script, "  _rom = ALIGN(_rom, {align});").unwrap();
         }
         write_segment(&mut script, name, &address, &inputs);
-        if let Some(limit) = block.segment.maxsize {
-            writeln!(
-                script,
-                "  ASSERT(_{name}SegmentEnd - _{name}SegmentStart <= {limit}, \"{name} exceeds maxsize\")"
-            ).unwrap();
-        }
+        write_size_limit(&mut script, name, "", block.segment.maxsize);
         placed.insert(name, slot);
         sections.push(OutputSection {
             name: format!(".n64.{name}"),
@@ -174,7 +232,11 @@ pub fn emit_with_startup(
         return Err("entry and stack are only supported on the BOOT segment".into());
     }
     script.push_str("  _RomEnd = _rom;\n  /DISCARD/ : { *(.eh_frame .MIPS.abiflags) }\n}\n");
-    Ok(Layout { script, sections })
+    Ok(Layout {
+        script,
+        raw_assembly,
+        sections,
+    })
 }
 
 fn ordered_segments<'a>(spec: &'a Spec<'a>) -> Result<Vec<&'a Block<'a>>, String> {
@@ -287,6 +349,43 @@ fn write_segment(script: &mut String, name: &str, address: &str, inputs: &[Strin
         script,
         "    . = ALIGN(16);\n    {sym}BssEnd = .;\n    {sym}End = .;\n  }}\n  {sym}BssSize = {sym}BssEnd - {sym}BssStart;"
     ).unwrap();
+}
+
+fn write_raw(
+    script: &mut String,
+    assembly: &mut String,
+    object: &str,
+    name: &str,
+    align: u32,
+    paths: &[String],
+) {
+    // INFO sections use ROM offsets without reserving any RAM in the debugger ELF.
+    writeln!(
+        script,
+        "\n{i}_rom = ALIGN(_rom, {align});\n\
+         {i}_{name}SegmentRomStart = _rom;\n\
+         {i}.n64raw.{name} _rom (INFO) : {{ \"{object}\"(.n64raw.{name}) }}\n\
+         {i}ASSERT(SIZEOF(.n64raw.{name}) > 0, \"{name} has no RAW data\")\n\
+         {i}_rom += SIZEOF(.n64raw.{name});\n\
+         {i}_{name}SegmentRomEnd = _rom;\n\
+         {i}_rom = ALIGN(_rom, 16);",
+        i = "  ",
+    )
+    .unwrap();
+    writeln!(assembly, ".section .n64raw.{name},\"\",@progbits").unwrap();
+    for path in paths {
+        writeln!(assembly, ".incbin \"{path}\"").unwrap();
+    }
+}
+
+fn write_size_limit(script: &mut String, name: &str, domain: &str, limit: Option<u32>) {
+    if let Some(limit) = limit {
+        writeln!(
+            script,
+            "  ASSERT(_{name}Segment{domain}End - _{name}Segment{domain}Start <= {limit}, \"{name} exceeds maxsize\")"
+        )
+        .unwrap();
+    }
 }
 
 fn write_inputs(script: &mut String, inputs: &[String], pattern: &str) {

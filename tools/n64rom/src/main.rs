@@ -8,7 +8,7 @@ use std::process::{Command, ExitCode};
 
 const STARTUP: &str = include_str!("startup.s");
 
-const USAGE: &str = "Usage: n64rom <inspect-spec|emit-linker-script> <spec> [-I <dir> ...]\n       n64rom emit-startup\n       n64rom build -r <rom> -e <elf> [-s <megabits>] <spec> [-I <dir> ...]\n       n64rom fix-header <rom> ...";
+const USAGE: &str = "Usage: n64rom <inspect-spec|emit-linker-script|emit-raw> <spec> [-I <dir> ...]\n       n64rom emit-startup\n       n64rom build -r <rom> -e <elf> [-s <megabits>] <spec> [-I <dir> ...]\n       n64rom fix-header <rom> ...";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
@@ -58,8 +58,10 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
     let [subcommand, path, options @ ..] = args.as_slice() else {
         return Err(USAGE.into());
     };
-    if (subcommand != "inspect-spec" && subcommand != "emit-linker-script")
-        || path.is_empty()
+    if !matches!(
+        subcommand.to_str(),
+        Some("inspect-spec" | "emit-linker-script" | "emit-raw")
+    ) || path.is_empty()
         || path.as_encoded_bytes().starts_with(b"-")
     {
         return Err(USAGE.into());
@@ -87,13 +89,17 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
     let label = path.to_string_lossy();
     let source = preprocess(cpp, path)?;
     let spec = spec::parse(&source).map_err(|error| format!("{label}: {error}"))?;
-    if subcommand == "emit-linker-script" {
-        let root = std::env::var("ROOT").ok();
-        let script = spec::linker::emit(&spec, root.as_deref())
-            .map_err(|error| format!("{label}: {error}"))?;
-        print!("{script}");
-    } else {
+    if subcommand == "inspect-spec" {
         print!("{spec}");
+    } else {
+        let root = std::env::var("ROOT").ok();
+        let layout = spec::linker::emit(&spec, root.as_deref())
+            .map_err(|error| format!("{label}: {error}"))?;
+        if subcommand == "emit-raw" {
+            print!("{}", layout.raw_assembly);
+        } else {
+            print!("{}", layout.script);
+        }
     }
     Ok(())
 }

@@ -78,19 +78,19 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     let startup = scratch.0.join("startup.o");
     let asm = scratch.0.join("startup.s");
     let script = scratch.0.join("build.ld");
+    let raw_object = scratch.0.join("raw.o");
     let elf = scratch.0.join("demo.elf");
     let payload = scratch.0.join("payload.bin");
 
     let root = std::env::var("ROOT").ok();
     let startup_name = startup.to_str().ok_or("startup path is not UTF-8")?;
-    let layout = spec::linker::emit_with_startup(&spec, root.as_deref(), startup_name)?;
+    let raw_name = raw_object.to_str().ok_or("RAW object path is not UTF-8")?;
+    let layout = spec::linker::emit_with_startup(&spec, root.as_deref(), startup_name, raw_name)?;
     write(&script, layout.script.as_bytes())?;
-    write(&asm, crate::STARTUP.as_bytes())?;
-    run(Command::new("mips64-elf-as")
-        .args(["--fatal-warnings", "-EB", "-march=vr4300", "-mabi=32"])
-        .arg("-o")
-        .arg(&startup)
-        .arg(&asm))?;
+    assemble(&asm, &startup, crate::STARTUP)?;
+    if !layout.raw_assembly.is_empty() {
+        assemble(&scratch.0.join("raw.s"), &raw_object, &layout.raw_assembly)?;
+    }
     let mut linker = Command::new("mips64-elf-ld");
     if print_map {
         linker.arg("-M");
@@ -103,10 +103,18 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     let elf_bytes = read_limited(&elf, 2 * MAX_SIZE)?;
     // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
     elf::validate(&elf_bytes, &layout.sections)?;
-    run(Command::new("mips64-elf-objcopy")
-        .args(["-O", "binary", "-j", ".startup", "-j", ".n64.*"])
-        .arg(&elf)
-        .arg(&payload))?;
+    let mut objcopy = Command::new("mips64-elf-objcopy");
+    objcopy.args(["-O", "binary", "-j", ".startup", "-j", ".n64.*"]);
+    if !layout.raw_assembly.is_empty() {
+        // Include ROM-only sections in the flat binary, without changing the saved ELF.
+        objcopy.args([
+            "--set-section-flags",
+            ".n64raw.*=alloc,load,data,contents",
+            "-j",
+            ".n64raw.*",
+        ]);
+    }
+    run(objcopy.arg(&elf).arg(&payload))?;
 
     let ipl3 = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
     let payload = read_limited(&payload, MAX_SIZE - CODE_START)?;
@@ -156,6 +164,15 @@ pub fn fix_headers(args: &[OsString]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn assemble(source: &Path, object: &Path, contents: &str) -> Result<(), String> {
+    write(source, contents.as_bytes())?;
+    run(Command::new("mips64-elf-as")
+        .args(["--fatal-warnings", "-EB", "-march=vr4300", "-mabi=32"])
+        .arg("-o")
+        .arg(object)
+        .arg(source))
 }
 
 fn boot_path() -> Result<PathBuf, String> {
