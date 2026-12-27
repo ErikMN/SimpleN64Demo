@@ -27,8 +27,14 @@ Initialize the toolchain, then run these commands from a copy of the SDK's `onet
 compat=$(mktemp -d)
 ln -s "$(command -v n64rom)" "$compat/mild"
 ln -s "$(command -v n64rom)" "$compat/makemask"
-PATH="$compat:$PATH" make FINAL=YES MAKEROM=mild
+sdk_flags="-c -I$ROOT/usr/include -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 \
+-D_LANGUAGE_C -D_ULTRA64 -D__EXTENSIONS__ -mabi=32 -march=vr4300 -mtune=vr4300"
+PATH="$compat:$PATH" make FINAL=YES CC=mips64-elf-gcc LD=mips64-elf-ld \
+  MAKEROM=mild GCCFLAG="$sdk_flags"
 ```
+
+The compiler and ABI overrides let the original SDK Makefile run with the Linux cross-toolchain.
+They do not change the SDK files.
 
 The `mild` entry point accepts the common ROM build options, including `-m` for a linker map.
 Like KMC MILD, it warns about overlapping RAM addresses without stopping the build.

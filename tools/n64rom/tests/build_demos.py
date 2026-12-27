@@ -270,14 +270,20 @@ def main():
             "MAKEROM=mild", f"N64ROM={bin_dir / 'n64rom'}", f"ROOT={root}",
             f"GCCDIR={root / 'GCC'}", f"N64KITDIR={sdk_copy / 'nintendo/n64kit'}",
         ]
+        # A fresh SDK ships PC compiler defaults. Use the same ABI as the Linux toolchain.
+        sdk_flags = (
+            f"GCCFLAG=-c -I{root / 'usr/include'} -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 "
+            "-D_LANGUAGE_C -D_ULTRA64 -D__EXTENSIONS__ -mabi=32 -march=vr4300 -mtune=vr4300"
+        )
         for index, (source, specs, label) in enumerate(cases, 1):
             if source.is_relative_to(sdk):
                 directory = sdk_copy / source.relative_to(sdk)
             else:
                 directory = shutil.copytree(source, work / source.name)
             log = report_dir / f"{index:03d}-{source.name}.log"
+            build_cmd = [*cmd, sdk_flags] if source.is_relative_to(sdk) else cmd
             status, details = build_demo(
-                directory, specs, cmd, env, log, args.timeout)
+                directory, specs, build_cmd, env, log, args.timeout)
             totals[status] += 1
             progress = f"[{index:>{width}}/{total}]"
             badge = color(f"{status:10}", STATUS_COLORS[status])
