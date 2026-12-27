@@ -114,10 +114,16 @@ pub fn emit_wave(
         .ok_or_else(|| boot.error("BOOT segment needs a stack directive"))?;
     let stack =
         stack_expression(stack).map_err(|error| boot.error(format_args!("stack: {error}")))?;
-    // IPL3 starts the copy at the ROM header's entry address. Keep the existing
-    // layout for nearby BOOT addresses and put startup just before a distant BOOT.
+    // IPL3 starts loading at the header entry address. Put startup just before
+    // BOOT when the fixed address would collide with startup or miss the load window.
+    let normal_boot = STARTUP_ADDRESS + STARTUP_SPACE..STARTUP_ADDRESS + BOOT_LOAD_SIZE;
     let startup_address = match boot.segment.placement {
-        Some(Placement::Address(address)) if address >= STARTUP_ADDRESS + BOOT_LOAD_SIZE => {
+        Some(Placement::Address(address)) if address < STARTUP_ADDRESS => {
+            return Err(boot.placement_error(format_args!(
+                "BOOT address {address:#010x} must be at least {STARTUP_ADDRESS:#010x}"
+            )));
+        }
+        Some(Placement::Address(address)) if !normal_boot.contains(&address) => {
             address - STARTUP_SPACE
         }
         _ => STARTUP_ADDRESS,
