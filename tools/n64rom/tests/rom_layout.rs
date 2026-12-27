@@ -236,3 +236,117 @@ beginwave name "demo" include "boot" include "first" include "second" endwave
         assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
     }
 }
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn packs_multiple_waves_and_resolves_cross_wave_symbols() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    let spec = r#"
+beginseg name "boot" flags BOOT OBJECT entry boot stack 0x80020000 include "boot.o" endseg
+beginseg name "first" flags OBJECT after "boot" include "first.o" endseg
+beginseg name "second" flags OBJECT after "boot" include "second.o" endseg
+beginseg name "asset" flags RAW align 64 include "asset.bin" endseg
+beginwave name "before.elf" include "boot" include "first" include "asset" endwave
+beginwave name "after.elf" include "boot" include "second" include "asset" endwave
+"#;
+    dir.write("spec", spec);
+    dir.write("asset.bin", b"asset");
+    for (name, source) in [
+        (
+            "boot",
+            ".text\n.globl boot\nboot:\n nop\n .word _firstSegmentRomStart, _secondSegmentRomStart, draw\n",
+        ),
+        ("first", ".text\n.globl draw\ndraw:\n .word 0x11223344\n"),
+        ("second", ".text\n.globl draw\ndraw:\n .word 0x55667788\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let build = ["build", "-r", "demo.n64", "-e", "demo.elf", "spec"];
+    stdout(dir.run(tool, &build));
+
+    let symbols = |filename: &str| {
+        stdout(dir.run("mips64-elf-nm", &["-P", filename]))
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let name = fields.next()?.to_owned();
+                fields.next()?;
+                let value = u64::from_str_radix(fields.next()?, 16).ok()? as u32;
+                Some((name, value))
+            })
+            .collect::<HashMap<_, _>>()
+    };
+    let before = symbols("before.elf");
+    let after = symbols("after.elf");
+    let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+    let offset = before["_bootSegmentRomStart"] as usize;
+    let first = before["_firstSegmentRomStart"];
+    let second = after["_secondSegmentRomStart"];
+    let asset = before["_assetSegmentRomStart"] as usize;
+
+    assert_eq!(before["draw"], after["draw"]);
+    assert_eq!(before["_secondSegmentRomStart"], second);
+    assert_eq!(after["_firstSegmentRomStart"], first);
+    assert_eq!(after["_assetSegmentRomStart"] as usize, asset);
+    assert!(first < asset as u32 && second >= before["_assetSegmentRomEnd"]);
+    assert_eq!(asset % 64, 0);
+    assert_eq!(&rom[asset..asset + 5], b"asset");
+    assert_eq!(&rom[offset + 4..offset + 8], &first.to_be_bytes());
+    assert_eq!(&rom[offset + 8..offset + 12], &second.to_be_bytes());
+    assert_eq!(
+        &rom[offset + 12..offset + 16],
+        &before["draw"].to_be_bytes()
+    );
+    assert_eq!(
+        &rom[first as usize..first as usize + 4],
+        &[0x11, 0x22, 0x33, 0x44]
+    );
+    assert_eq!(
+        &rom[second as usize..second as usize + 4],
+        &[0x55, 0x66, 0x77, 0x88]
+    );
+
+    let first_elf = fs::read(dir.0.join("before.elf")).unwrap();
+    let second_elf = fs::read(dir.0.join("after.elf")).unwrap();
+    assert_eq!(fs::read(dir.0.join("demo.elf")).unwrap(), first_elf);
+    assert_ne!(first_elf, second_elf);
+
+    // BOOT references draw from each wave. Different addresses would produce
+    // different BOOT bytes, which cannot both occupy the one BOOT slot.
+    dir.write(
+        "spec",
+        spec.replace(
+            r#"name "second" flags OBJECT after "boot""#,
+            r#"name "second" flags OBJECT address 0x80010000"#,
+        ),
+    );
+    let result = dir.run(tool, &build);
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("shared segment \"boot\" has different ROM bytes")
+    );
+    assert_eq!(fs::read(dir.0.join("before.elf")).unwrap(), first_elf);
+    assert_eq!(fs::read(dir.0.join("after.elf")).unwrap(), second_elf);
+    assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
+
+    dir.write("spec", spec.replace("before.elf", "boot.o"));
+    let input = fs::read(dir.0.join("boot.o")).unwrap();
+    let result = dir.run(tool, &build);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("wave output would replace"));
+    assert_eq!(fs::read(dir.0.join("boot.o")).unwrap(), input);
+}

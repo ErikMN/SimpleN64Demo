@@ -38,8 +38,10 @@ Pass `-o` to either command for intentional overlays that share RAM but are load
 The `makemask` entry point updates the checksums in an existing big-endian ROM that uses the installed `boot.6102`.
 It does not replace the boot code. New ROMs from `n64rom` already have these checksums.
 
-Single-wave builds support OBJECT and RAW segments.
-Multiple waves, 64DD, and some legacy options are not supported.
+Builds support OBJECT and RAW segments. A multi-wave spec produces one ROM and a separate ELF
+for each wave, using the wave names as filenames beside the `-e` file.
+The `-e` file is a copy of the first wave's ELF. All waves must share the same BOOT segment.
+64DD and some legacy options are not supported.
 
 ## Inspect the build inputs
 
@@ -65,7 +67,8 @@ make -C tools/n64rom inspect-spec SPEC=SimpleN64DemoNusys/spec \
   INCLUDE_DIR=n64chain/N64_SDK/nintendo/n64kit/nusys/include
 ```
 
-`emit-linker-script` takes the same overrides. Set `ROOT` if your SDK is not under `n64chain/N64_SDK/ultra`.
+`emit-linker-script` takes the same overrides and expects a single-wave spec.
+Set `ROOT` if your SDK is not under `n64chain/N64_SDK/ultra`.
 For a spec with RAW segments, `emit-raw` prints the assembly for `raw.o`.
 The normal ROM build assembles this automatically and removes its temporary files when it finishes.
 

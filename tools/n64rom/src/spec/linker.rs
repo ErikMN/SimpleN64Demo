@@ -17,7 +17,7 @@ pub fn emit(spec: &Spec<'_>, root: Option<&str>) -> Result<Layout, String> {
         // The standalone commands share an output name. Unlike build, they do not have a
         // private scratch directory to keep the generated object separate from spec inputs.
         let generated = resolved_path(RAW_OBJECT);
-        for block in ordered_segments(spec)? {
+        for block in single_wave(spec)?.segments {
             for include in &block.includes {
                 let input = object_path(include.name, root)?;
                 if resolved_path(&input) == generated {
@@ -55,17 +55,51 @@ pub struct Layout {
     pub sections: Vec<OutputSection>,
 }
 
+pub struct Wave<'a> {
+    pub name: &'a str,
+    spec: &'a Spec<'a>,
+    segments: Vec<&'a Block<'a>>,
+}
+
+impl<'a> Wave<'a> {
+    pub fn segments(&self) -> impl Iterator<Item = (&'a str, u32)> + '_ {
+        self.segments
+            .iter()
+            .map(|block| (block.name.unwrap(), block.segment.align.unwrap_or(16)))
+    }
+}
+
+pub struct WaveRom<'a> {
+    pub offsets: &'a HashMap<&'a str, u32>,
+    pub foreign_symbols: &'a [(String, u32)],
+}
+
 pub fn emit_with_startup(
     spec: &Spec<'_>,
     root: Option<&str>,
     startup: &str,
     raw_object: &str,
 ) -> Result<Layout, String> {
-    if let Some(block) = spec.blocks.iter().find(|block| block.segment.lba.is_some()) {
+    emit_wave(&single_wave(spec)?, root, startup, raw_object, None)
+}
+
+pub fn emit_wave(
+    wave: &Wave<'_>,
+    root: Option<&str>,
+    startup: &str,
+    raw_object: &str,
+    rom: Option<&WaveRom<'_>>,
+) -> Result<Layout, String> {
+    if let Some(block) = wave
+        .spec
+        .blocks
+        .iter()
+        .find(|block| block.segment.lba.is_some())
+    {
         return Err(block.error("64DD disk images are not supported (lba directive)"));
     }
     let startup = object_path(startup, None)?;
-    let segments = ordered_segments(spec)?;
+    let segments = &wave.segments;
     let (boot, rest) = segments.split_first().ok_or("wave has no segments")?;
     let boot_name =
         symbol(boot.name.ok_or("BOOT segment has no name")?).map_err(|error| boot.error(error))?;
@@ -102,6 +136,12 @@ pub fn emit_with_startup(
         i = "  ",
     );
 
+    if let Some(rom) = rom {
+        for (name, value) in rom.foreign_symbols {
+            writeln!(script, "  PROVIDE({name} = 0x{value:08x});").unwrap();
+        }
+    }
+
     let mut sections = vec![OutputSection {
         name: ".startup".into(),
         bss: false,
@@ -121,6 +161,10 @@ pub fn emit_with_startup(
             return Err(block.error(format_args!(
                 "align must be a power of two of at least 16 bytes, got {align}"
             )));
+        }
+        let global_offset = rom.and_then(|rom| rom.offsets.get(name));
+        if let Some(offset) = global_offset {
+            writeln!(script, "  _rom = 0x{offset:08x};").unwrap();
         }
         let raw = flags.is_empty() || flags == "RAW";
         if raw && !is_boot {
@@ -191,7 +235,7 @@ pub fn emit_with_startup(
                 let target = symbol(target)
                     .map_err(|error| block.placement_error(format_args!("after: {error}")))?;
                 let slot = placed.get(target).copied().ok_or_else(|| {
-                    let defined = spec.blocks.iter().any(|candidate| {
+                    let defined = wave.spec.blocks.iter().any(|candidate| {
                         candidate.kind == Kind::Segment && candidate.name == Some(target)
                     });
                     if defined {
@@ -236,12 +280,14 @@ pub fn emit_with_startup(
         }
         // IMPORTANT: The boot code is loaded with .startup. A fixed boot address must leave
         // the same gap in ROM and RAM so the code lands where ld linked it.
-        if is_boot
-            && (align != 16 || matches!(block.segment.placement, Some(Placement::Address(_))))
-        {
-            writeln!(script, "  _rom = _RomStart + ({address} - ADDR(.startup));").unwrap();
-        } else if !is_boot && align != 16 {
-            writeln!(script, "  _rom = ALIGN(_rom, {align});").unwrap();
+        if global_offset.is_none() {
+            if is_boot
+                && (align != 16 || matches!(block.segment.placement, Some(Placement::Address(_))))
+            {
+                writeln!(script, "  _rom = _RomStart + ({address} - ADDR(.startup));").unwrap();
+            } else if !is_boot && align != 16 {
+                writeln!(script, "  _rom = ALIGN(_rom, {align});").unwrap();
+            }
         }
         write_segment(&mut script, name, &address, &inputs);
         write_size_limit(&mut script, name, "", block.segment.maxsize);
@@ -294,14 +340,25 @@ pub fn emit_with_startup(
     })
 }
 
-fn ordered_segments<'a>(spec: &'a Spec<'a>) -> Result<Vec<&'a Block<'a>>, String> {
+pub fn waves<'a>(spec: &'a Spec<'a>) -> impl Iterator<Item = Result<Wave<'a>, String>> {
+    spec.blocks
+        .iter()
+        .filter(|block| block.kind == Kind::Wave)
+        .map(|block| wave(spec, block))
+}
+
+fn single_wave<'a>(spec: &'a Spec<'a>) -> Result<Wave<'a>, String> {
     let mut waves = spec.blocks.iter().filter(|block| block.kind == Kind::Wave);
-    let wave = waves
+    let wave_block = waves
         .next()
         .ok_or_else(|| format!("{}: linker script needs one wave", spec.file))?;
     if let Some(extra) = waves.next() {
-        return Err(extra.error("linker script currently supports only one wave"));
+        return Err(extra.error("this command needs one wave; use build for a multi-wave spec"));
     }
+    wave(spec, wave_block)
+}
+
+fn wave<'a>(spec: &'a Spec<'a>, wave: &'a Block<'a>) -> Result<Wave<'a>, String> {
     let mut names = HashSet::new();
     let mut segments = Vec::new();
     for include in &wave.includes {
@@ -321,6 +378,7 @@ fn ordered_segments<'a>(spec: &'a Spec<'a>) -> Result<Vec<&'a Block<'a>>, String
                     format_args!("include refers to unknown segment {:?}", include.name),
                 )
             })?;
+        symbol(include.name).map_err(|error| segment.error(error))?;
         segments.push(segment);
     }
     let mut boots = segments.iter().enumerate().filter(|(_, block)| {
@@ -340,7 +398,11 @@ fn ordered_segments<'a>(spec: &'a Spec<'a>) -> Result<Vec<&'a Block<'a>>, String
     // IPL3 loads BOOT first even if the wave lists assets before it.
     // Preserve the relative order of every other segment.
     segments[..=boot_index].rotate_right(1);
-    Ok(segments)
+    Ok(Wave {
+        name: wave.name.unwrap(),
+        spec,
+        segments,
+    })
 }
 
 fn symbol(name: &str) -> Result<&str, String> {

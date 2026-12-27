@@ -1,3 +1,5 @@
+mod waves;
+
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -83,51 +85,95 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     let label = spec_file.to_string_lossy();
     let spec = spec::parse(&source, &label)?;
     let scratch = Scratch::create_in(Path::new("."))?;
-    let startup = scratch.0.join("startup.o");
-    let asm = scratch.0.join("startup.s");
-    let script = scratch.0.join("build.ld");
-    let raw_object = scratch.0.join("raw.o");
-    let elf = scratch.0.join("demo.elf");
-    let payload = scratch.0.join("payload.bin");
-
     let root = std::env::var("ROOT").ok();
-    let startup_name = startup.to_str().ok_or("startup path is not UTF-8")?;
-    let raw_name = raw_object.to_str().ok_or("RAW object path is not UTF-8")?;
-    let layout = spec::linker::emit_with_startup(&spec, root.as_deref(), startup_name, raw_name)?;
-    write(&script, layout.script.as_bytes())?;
-    assemble(&asm, &startup, crate::STARTUP)?;
-    if !layout.raw_assembly.is_empty() {
-        assemble(&scratch.0.join("raw.s"), &raw_object, &layout.raw_assembly)?;
+    let tools = LinkTools {
+        directory: &scratch.0,
+        root: root.as_deref(),
+    };
+    let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
+    match waves.as_slice() {
+        [] => Err(format!("{label}: ROM build needs at least one wave")),
+        [wave] => {
+            let linked = tools.link(wave, None, print_map, &overlap)?;
+            let ipl3 = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
+            let payload = tools.payload(linked.has_raw)?;
+            let rom = image(&ipl3, &payload, minimum, elf::entry_address(&linked.elf)?)?;
+            output::pair(&elf_file, &linked.elf, &rom_file, &rom)
+        }
+        _ => waves::build(
+            &tools, &waves, &rom_file, &elf_file, minimum, print_map, &overlap,
+        ),
     }
-    let mut linker = Command::new("mips64-elf-ld");
-    if print_map {
-        linker.arg("-M");
-    }
-    run(linker
-        .args(["--fatal-warnings", "-G", "0", "-T"])
-        .arg(&script)
-        .arg("-o")
-        .arg(&elf))?;
-    let elf_bytes = read_limited(&elf, 2 * MAX_SIZE)?;
-    // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
-    elf::validate(&elf_bytes, &layout.sections, overlap)?;
-    let mut objcopy = Command::new("mips64-elf-objcopy");
-    objcopy.args(["-O", "binary", "-j", ".startup", "-j", ".n64.*"]);
-    if !layout.raw_assembly.is_empty() {
-        // Include ROM-only sections in the flat binary, without changing the saved ELF.
-        objcopy.args([
-            "--set-section-flags",
-            ".n64raw.*=alloc,load,data,contents",
-            "-j",
-            ".n64raw.*",
-        ]);
-    }
-    run(objcopy.arg(&elf).arg(&payload))?;
+}
 
-    let ipl3 = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
-    let payload = read_limited(&payload, MAX_SIZE - CODE_START)?;
-    let rom = image(&ipl3, &payload, minimum, elf::entry_address(&elf_bytes)?)?;
-    output::pair(&elf_file, &elf_bytes, &rom_file, &rom)
+struct LinkTools<'a> {
+    directory: &'a Path,
+    root: Option<&'a str>,
+}
+
+struct LinkedWave {
+    elf: Vec<u8>,
+    has_raw: bool,
+}
+
+impl LinkTools<'_> {
+    fn link(
+        &self,
+        wave: &spec::linker::Wave<'_>,
+        rom: Option<&spec::linker::WaveRom<'_>>,
+        print_map: bool,
+        overlap: &elf::RamOverlap,
+    ) -> Result<LinkedWave, String> {
+        let startup = self.directory.join("startup.o");
+        let script = self.directory.join("build.ld");
+        let raw_object = self.directory.join("raw.o");
+        let startup_name = startup.to_str().ok_or("startup path is not UTF-8")?;
+        let raw_name = raw_object.to_str().ok_or("RAW object path is not UTF-8")?;
+        let layout = spec::linker::emit_wave(wave, self.root, startup_name, raw_name, rom)?;
+        write(&script, layout.script.as_bytes())?;
+        if !startup.exists() {
+            assemble(&self.directory.join("startup.s"), &startup, crate::STARTUP)?;
+        }
+        let has_raw = !layout.raw_assembly.is_empty();
+        if has_raw {
+            assemble(
+                &self.directory.join("raw.s"),
+                &raw_object,
+                &layout.raw_assembly,
+            )?;
+        }
+        let elf = self.directory.join("demo.elf");
+        let mut linker = Command::new("mips64-elf-ld");
+        if print_map {
+            linker.arg("-M");
+        }
+        run(linker
+            .args(["--fatal-warnings", "-G", "0", "-T"])
+            .arg(&script)
+            .arg("-o")
+            .arg(&elf))?;
+        let elf = read_limited(&elf, 2 * MAX_SIZE)?;
+        // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
+        elf::validate(&elf, &layout.sections, *overlap)?;
+        Ok(LinkedWave { elf, has_raw })
+    }
+
+    fn payload(&self, has_raw: bool) -> Result<Vec<u8>, String> {
+        let payload = self.directory.join("payload.bin");
+        let mut objcopy = Command::new("mips64-elf-objcopy");
+        objcopy.args(["-O", "binary", "-j", ".startup", "-j", ".n64.*"]);
+        if has_raw {
+            // Include ROM-only sections in the flat binary, without changing the saved ELF.
+            objcopy.args([
+                "--set-section-flags",
+                ".n64raw.*=alloc,load,data,contents",
+                "-j",
+                ".n64raw.*",
+            ]);
+        }
+        run(objcopy.arg(self.directory.join("demo.elf")).arg(&payload))?;
+        read_limited(&payload, MAX_SIZE - CODE_START)
+    }
 }
 
 pub fn fix_headers(args: &[OsString]) -> Result<(), String> {

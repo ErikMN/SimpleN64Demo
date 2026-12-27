@@ -16,6 +16,7 @@ pub fn entry_address(elf: &[u8]) -> Result<u32, String> {
     field32(elf, 24)
 }
 
+#[derive(Clone, Copy)]
 pub enum RamOverlap {
     Reject,
     Warn,
