@@ -88,13 +88,12 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
 
     let label = path.to_string_lossy();
     let source = preprocess(cpp, path)?;
-    let spec = spec::parse(&source).map_err(|error| format!("{label}: {error}"))?;
+    let spec = spec::parse(&source, &label)?;
     if subcommand == "inspect-spec" {
         print!("{spec}");
     } else {
         let root = std::env::var("ROOT").ok();
-        let layout = spec::linker::emit(&spec, root.as_deref())
-            .map_err(|error| format!("{label}: {error}"))?;
+        let layout = spec::linker::emit(&spec, root.as_deref())?;
         if subcommand == "emit-raw" {
             print!("{}", layout.raw_assembly);
         } else {
@@ -109,7 +108,7 @@ fn spec_preprocessor() -> Command {
 }
 
 fn preprocess(mut cpp: Command, path: &OsStr) -> Result<String, String> {
-    cpp.args(["-P", "-U_LANGUAGE_C", "-D_LANGUAGE_MAKEROM"]);
+    cpp.args(["-U_LANGUAGE_C", "-D_LANGUAGE_MAKEROM"]);
     let label = path.to_string_lossy();
     let program = cpp.get_program().to_string_lossy().into_owned();
     let output = cpp

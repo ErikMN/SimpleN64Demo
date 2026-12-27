@@ -31,9 +31,27 @@ enum Placement<'a> {
     After(&'a str),
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Location<'a> {
+    file: &'a str,
+    line: usize,
+}
+
+impl fmt::Display for Location<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "{}:{}", self.file, self.line)
+    }
+}
+
+impl Location<'_> {
+    fn error(self, message: impl fmt::Display) -> String {
+        format!("{self}: {message}")
+    }
+}
+
 #[derive(Debug)]
 struct Include<'a> {
-    line: usize,
+    location: Location<'a>,
     name: &'a str,
 }
 
@@ -51,35 +69,57 @@ struct Segment<'a> {
 #[derive(Debug)]
 struct Block<'a> {
     kind: Kind,
-    line: usize,
+    location: Location<'a>,
+    placement_location: Option<Location<'a>>,
     name: Option<&'a str>,
     includes: Vec<Include<'a>>,
     segment: Segment<'a>,
 }
 
 impl<'a> Block<'a> {
-    fn directive(&mut self, line: usize, keyword: &str, value: &'a str) -> Result<(), String> {
+    fn error_at(&self, location: Location<'_>, message: impl fmt::Display) -> String {
+        let kind = self.kind.label();
+        match self.name {
+            Some(name) => location.error(format_args!("{kind} {name:?}: {message}")),
+            None => location.error(format_args!("{kind}: {message}")),
+        }
+    }
+
+    fn error(&self, message: impl fmt::Display) -> String {
+        self.error_at(self.location, message)
+    }
+
+    fn placement_error(&self, message: impl fmt::Display) -> String {
+        self.error_at(self.placement_location.unwrap_or(self.location), message)
+    }
+
+    fn directive(
+        &mut self,
+        location: Location<'a>,
+        keyword: &str,
+        value: &'a str,
+    ) -> Result<(), String> {
         match keyword {
             "name" => set_once(&mut self.name, spec_string(value)?, keyword),
             "include" => {
                 self.includes.push(Include {
-                    line,
+                    location,
                     name: spec_string(value)?,
                 });
                 Ok(())
             }
-            _ if self.kind == Kind::Wave => Err(format!("unsupported wave directive: {keyword}")),
+            _ if self.kind == Kind::Wave => Err(format!("unknown directive {keyword:?}")),
             "flags" => set_once(&mut self.segment.flags, required(value)?, keyword),
             "entry" => set_once(&mut self.segment.entry, required(value)?, keyword),
             "stack" => set_once(&mut self.segment.stack, required(value)?, keyword),
             "address" => set_once(
                 &mut self.segment.placement,
-                Placement::Address(number(value)?),
+                Placement::Address(directive_number(keyword, value)?),
                 "address, number or after",
             ),
             "number" => set_once(
                 &mut self.segment.placement,
-                Placement::Number(number(value)?),
+                Placement::Number(directive_number(keyword, value)?),
                 "address, number or after",
             ),
             "after" => set_once(
@@ -87,16 +127,24 @@ impl<'a> Block<'a> {
                 Placement::After(spec_string(value)?),
                 "address, number or after",
             ),
-            "align" => set_once(&mut self.segment.align, number(value)?, keyword),
-            "lba" => set_once(&mut self.segment.lba, number(value)?, keyword),
+            "align" => set_once(
+                &mut self.segment.align,
+                directive_number(keyword, value)?,
+                keyword,
+            ),
+            "lba" => set_once(
+                &mut self.segment.lba,
+                directive_number(keyword, value)?,
+                keyword,
+            ),
             "maxsize" => {
-                let value = number(value)?;
+                let value = directive_number(keyword, value)?;
                 if value == 0 {
                     return Err("maxsize must be positive".into());
                 }
                 set_once(&mut self.segment.maxsize, value, keyword)
             }
-            _ => Err(format!("unsupported segment directive: {keyword}")),
+            _ => Err(format!("unknown directive {keyword:?}")),
         }
     }
 }
@@ -135,6 +183,10 @@ fn spec_string(value: &str) -> Result<&str, String> {
     Ok(value)
 }
 
+fn directive_number(keyword: &str, value: &str) -> Result<u32, String> {
+    number(value).map_err(|error| format!("{keyword}: {error}"))
+}
+
 fn number(value: &str) -> Result<u32, String> {
     let parsed = match value
         .strip_prefix("0x")
@@ -148,58 +200,68 @@ fn number(value: &str) -> Result<u32, String> {
 
 #[derive(Debug)]
 pub struct Spec<'a> {
+    file: &'a str,
     blocks: Vec<Block<'a>>,
 }
 
-pub fn parse(source: &str) -> Result<Spec<'_>, String> {
+pub fn parse<'a>(source: &'a str, file: &'a str) -> Result<Spec<'a>, String> {
     let mut blocks: Vec<Block<'_>> = Vec::new();
     let mut current: Option<Block<'_>> = None;
 
-    for (line_number, line) in source.lines().enumerate().flat_map(|(index, line)| {
+    for (location, line) in source_lines(source, file).flat_map(|(location, line)| {
         statements(line)
             .into_iter()
-            .map(move |line| (index + 1, line))
+            .map(move |line| (location, line))
     }) {
         let (keyword, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let value = value.trim_start();
-        let error = |message| at(line_number, message);
 
         if let Some(block) = &mut current {
             if keyword == block.kind.end() {
                 if !value.is_empty() {
-                    return Err(error(format!("unexpected text after {keyword}")));
+                    return Err(
+                        block.error_at(location, format_args!("unexpected text after {keyword}"))
+                    );
                 }
                 let Some(name) = block.name else {
-                    return Err(at(
-                        block.line,
-                        format!("{} has no name", block.kind.label()),
-                    ));
+                    return Err(block.error("missing name directive"));
                 };
-                if blocks
+                if let Some(previous) = blocks
                     .iter()
-                    .any(|other| other.kind == block.kind && other.name == Some(name))
+                    .find(|other| other.kind == block.kind && other.name == Some(name))
                 {
-                    return Err(error(format!("duplicate {} {name:?}", block.kind.label())));
+                    return Err(
+                        block.error(format_args!("already defined at {}", previous.location))
+                    );
                 }
                 blocks.extend(current.take());
             } else {
+                if matches!(keyword, "beginseg" | "beginwave" | "endseg" | "endwave") {
+                    return Err(block.error_at(
+                        location,
+                        format_args!("expected {} before {keyword}", block.kind.end()),
+                    ));
+                }
                 block
-                    .directive(line_number, keyword, value)
-                    .map_err(error)?;
+                    .directive(location, keyword, value)
+                    .map_err(|error| block.error_at(location, error))?;
+                if matches!(keyword, "address" | "number" | "after") {
+                    block.placement_location = Some(location);
+                }
             }
         } else {
             let kind = match (keyword, value) {
                 ("beginseg", "") => Kind::Segment,
                 ("beginwave", "") => Kind::Wave,
                 _ => {
-                    return Err(error(format!(
-                        "expected beginseg or beginwave, got {line:?}"
-                    )));
+                    return Err(location
+                        .error(format_args!("expected beginseg or beginwave, got {line:?}")));
                 }
             };
             current = Some(Block {
                 kind,
-                line: line_number,
+                location,
+                placement_location: None,
                 name: None,
                 includes: Vec::new(),
                 segment: Segment::default(),
@@ -208,10 +270,10 @@ pub fn parse(source: &str) -> Result<Spec<'_>, String> {
     }
 
     if let Some(block) = current {
-        return Err(at(block.line, format!("missing {}", block.kind.end())));
+        return Err(block.error(format_args!("missing {}", block.kind.end())));
     }
     if blocks.is_empty() {
-        return Err("spec has no segments or waves".into());
+        return Err(format!("{file}: spec has no segments or waves"));
     }
 
     for wave in blocks.iter().filter(|block| block.kind == Kind::Wave) {
@@ -220,15 +282,15 @@ pub fn parse(source: &str) -> Result<Spec<'_>, String> {
                 .iter()
                 .any(|block| block.kind == Kind::Segment && block.name == Some(include.name))
             {
-                return Err(at(
-                    include.line,
-                    format!("unknown segment {:?}", include.name),
+                return Err(wave.error_at(
+                    include.location,
+                    format_args!("include refers to unknown segment {:?}", include.name),
                 ));
             }
         }
     }
 
-    Ok(Spec { blocks })
+    Ok(Spec { file, blocks })
 }
 
 fn statements(line: &str) -> Vec<&str> {
@@ -274,8 +336,33 @@ fn statements(line: &str) -> Vec<&str> {
     statements
 }
 
-fn at(line: usize, message: String) -> String {
-    format!("preprocessed line {line}: {message}")
+fn source_lines<'a>(
+    source: &'a str,
+    file: &'a str,
+) -> impl Iterator<Item = (Location<'a>, &'a str)> {
+    let mut location = Location { file, line: 1 };
+    source.lines().filter_map(move |line| {
+        // GNU CPP emits a marker when it enters or leaves an include. The
+        // marker's line number applies to the next line, not to the marker itself.
+        if let Some(next) = line_marker(line) {
+            location = next;
+            return None;
+        }
+        let current = location;
+        location.line = location.line.saturating_add(1);
+        Some((current, line))
+    })
+}
+
+fn line_marker(line: &str) -> Option<Location<'_>> {
+    let marker = line.strip_prefix('#')?.trim_start();
+    let (number, rest) = marker.split_once(char::is_whitespace)?;
+    let path = rest.trim_start().strip_prefix('"')?;
+    let (file, _) = path.rsplit_once('"')?;
+    Some(Location {
+        file,
+        line: number.parse().ok()?,
+    })
 }
 
 impl fmt::Display for Spec<'_> {
@@ -329,7 +416,11 @@ mod tests {
 
     #[test]
     fn reads_disk_metadata_and_dos_eof_for_inspection() {
-        let spec = parse("beginseg\nname \"disk\"\nlba 50\nendseg\n\u{1a}\n").unwrap();
+        let spec = parse(
+            "beginseg\nname \"disk\"\nlba 50\nendseg\n\u{1a}\n",
+            "demo.spec",
+        )
+        .unwrap();
         assert_eq!(spec.to_string(), "segment disk\n  lba: 50\n");
     }
 
@@ -337,6 +428,7 @@ mod tests {
     fn reads_compact_blocks_and_preserves_quoted_paths() {
         let spec = parse(
             "beginseg name \"raw\" flags RAW include \"my include path.bin\" endseg\n\u{1a}\n\n\u{1a}\nbeginwave\nname demo\ninclude raw include raw\nendwave",
+            "demo.spec",
         )
         .unwrap();
         assert_eq!(
@@ -347,9 +439,11 @@ mod tests {
 
     #[test]
     fn reads_mixed_lines_and_unquoted_names_that_match_keywords() {
-        let spec =
-            parse("beginseg name include endseg\nbeginwave\nname demo include include\nendwave")
-                .unwrap();
+        let spec = parse(
+            "beginseg name include endseg\nbeginwave\nname demo include include\nendwave",
+            "demo.spec",
+        )
+        .unwrap();
         assert_eq!(
             spec.to_string(),
             "segment include\n\nwave demo\n  include: include\n"
@@ -358,39 +452,89 @@ mod tests {
 
     #[test]
     fn rejects_unknown_directive() {
-        let error = parse("beginseg\nname \"main\"\nunknown 1\nendseg").unwrap_err();
+        let error = parse("beginseg\nname \"main\"\nunknown 1\nendseg", "demo.spec").unwrap_err();
         assert_eq!(
             error,
-            "preprocessed line 3: unsupported segment directive: unknown"
+            "demo.spec:3: segment \"main\": unknown directive \"unknown\""
         );
     }
 
     #[test]
     fn rejects_conflicting_placement() {
-        let error =
-            parse("beginseg\nname \"main\"\nnumber 1\naddress 0x80000000\nendseg").unwrap_err();
+        let error = parse(
+            "beginseg\nname \"main\"\nnumber 1\naddress 0x80000000\nendseg",
+            "demo.spec",
+        )
+        .unwrap_err();
         assert_eq!(
             error,
-            "preprocessed line 4: duplicate address, number or after"
+            "demo.spec:4: segment \"main\": duplicate address, number or after"
         );
     }
 
     #[test]
     fn rejects_unknown_wave_member() {
-        let error = parse("beginwave\nname \"demo\"\ninclude \"missing\"\nendwave").unwrap_err();
-        assert_eq!(error, "preprocessed line 3: unknown segment \"missing\"");
+        let error = parse(
+            "beginwave\nname \"demo\"\ninclude \"missing\"\nendwave",
+            "demo.spec",
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "demo.spec:3: wave \"demo\": include refers to unknown segment \"missing\""
+        );
     }
 
     #[test]
     fn rejects_unclosed_block() {
-        let error = parse("beginseg\nname \"main\"").unwrap_err();
-        assert_eq!(error, "preprocessed line 1: missing endseg");
+        let error = parse("beginseg\nname \"main\"", "demo.spec").unwrap_err();
+        assert_eq!(error, "demo.spec:1: segment \"main\": missing endseg");
     }
 
     #[test]
     fn rejects_duplicate_segments() {
         let block = "beginseg\nname \"main\"\nendseg\n";
-        let error = parse(&format!("{block}{block}")).unwrap_err();
-        assert_eq!(error, "preprocessed line 6: duplicate segment \"main\"");
+        let error = parse(&format!("{block}{block}"), "demo.spec").unwrap_err();
+        assert_eq!(
+            error,
+            "demo.spec:4: segment \"main\": already defined at demo.spec:1"
+        );
+    }
+
+    #[test]
+    fn preprocessor_markers_track_the_next_line_and_restore_the_parent_file() {
+        let input = concat!(
+            "# 9 \"main.spec\"\n",
+            "beginseg\n",
+            "# 2 \"headers/layout file.h\" 1\n",
+            "name code\n",
+            "\n",
+            "align 64\n",
+            "# 11 \"main.spec\" 2\n",
+            "endseg\n",
+        );
+        let mapped: Vec<_> = source_lines(input, "fallback.spec")
+            .map(|(location, line)| (location.file, location.line, line))
+            .collect();
+        assert_eq!(
+            mapped,
+            [
+                ("main.spec", 9, "beginseg"),
+                ("headers/layout file.h", 2, "name code"),
+                ("headers/layout file.h", 3, ""),
+                ("headers/layout file.h", 4, "align 64"),
+                ("main.spec", 11, "endseg"),
+            ]
+        );
+    }
+
+    #[test]
+    fn invalid_number_reports_the_directive_and_included_file() {
+        let source = "# 20 \"layout.h\" 1\nbeginseg\nname code\nalign wrong\nendseg";
+        let error = parse(source, "demo.spec").unwrap_err();
+        assert_eq!(
+            error,
+            r#"layout.h:22: segment "code": align: expected a 32-bit unsigned integer, got "wrong""#
+        );
     }
 }

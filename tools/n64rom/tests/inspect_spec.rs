@@ -147,3 +147,32 @@ fn rejects_standalone_raw_object_collisions_without_printing_output() {
         );
     }
 }
+
+#[test]
+fn syntax_error_points_back_to_the_spec_after_an_include() {
+    let output = inspect("bad-directive.spec", &[]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).trim(),
+        r#"n64rom: bad-directive.spec:7: segment "code": unknown directive "aliggn""#
+    );
+}
+
+#[test]
+fn layout_error_names_the_directive_in_the_included_file() {
+    for command in ["emit-linker-script", "build"] {
+        let options: &[&str] = if command == "build" {
+            &["-r", "never-created.n64", "-e", "never-created.elf"]
+        } else {
+            &[]
+        };
+        let output = run(command, "bad included placement.spec", options);
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).trim(),
+            r#"n64rom: headers/bad placement.h:4: segment "stage01": after refers to unknown segment "cod""#
+        );
+    }
+}

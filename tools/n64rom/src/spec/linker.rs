@@ -21,8 +21,11 @@ pub fn emit(spec: &Spec<'_>, root: Option<&str>) -> Result<Layout, String> {
             for include in &block.includes {
                 let input = object_path(include.name, root)?;
                 if resolved_path(&input) == generated {
-                    return Err(format!(
-                        "input {input:?} conflicts with generated RAW object {RAW_OBJECT}"
+                    return Err(block.error_at(
+                        include.location,
+                        format_args!(
+                            "input {input:?} conflicts with generated RAW object {RAW_OBJECT}"
+                        ),
                     ));
                 }
             }
@@ -58,15 +61,25 @@ pub fn emit_with_startup(
     startup: &str,
     raw_object: &str,
 ) -> Result<Layout, String> {
-    if spec.blocks.iter().any(|block| block.segment.lba.is_some()) {
-        return Err("64DD disk images are not supported (lba in spec)".into());
+    if let Some(block) = spec.blocks.iter().find(|block| block.segment.lba.is_some()) {
+        return Err(block.error("64DD disk images are not supported (lba directive)"));
     }
     let startup = object_path(startup, None)?;
     let segments = ordered_segments(spec)?;
     let (boot, rest) = segments.split_first().ok_or("wave has no segments")?;
-    let boot_name = symbol(boot.name.ok_or("BOOT segment has no name")?)?;
-    let entry = symbol(boot.segment.entry.ok_or("BOOT segment needs an entry")?)?;
-    let stack = stack_expression(boot.segment.stack.ok_or("BOOT segment needs a stack")?)?;
+    let boot_name =
+        symbol(boot.name.ok_or("BOOT segment has no name")?).map_err(|error| boot.error(error))?;
+    let entry = boot
+        .segment
+        .entry
+        .ok_or_else(|| boot.error("BOOT segment needs an entry directive"))?;
+    let entry = symbol(entry).map_err(|error| boot.error(format_args!("entry: {error}")))?;
+    let stack = boot
+        .segment
+        .stack
+        .ok_or_else(|| boot.error("BOOT segment needs a stack directive"))?;
+    let stack =
+        stack_expression(stack).map_err(|error| boot.error(format_args!("stack: {error}")))?;
     // IPL3 starts the copy at the ROM header's entry address. Keep the existing
     // layout for nearby BOOT addresses and put startup just before a distant BOOT.
     let startup_address = match boot.segment.placement {
@@ -99,27 +112,33 @@ pub fn emit_with_startup(
     let mut raw_assembly = String::new();
     let raw_object = object_path(raw_object, None)?;
     for (index, block) in segments.iter().enumerate() {
-        let name = symbol(block.name.ok_or("segment has no name")?)?;
+        let name =
+            symbol(block.name.ok_or("segment has no name")?).map_err(|error| block.error(error))?;
         let flags = block.segment.flags.unwrap_or_default();
         let is_boot = index == 0;
         let align = block.segment.align.unwrap_or(16);
         if align < 16 || !align.is_power_of_two() {
-            return Err(format!(
-                "{name}: alignment must be a power of two of at least 16 bytes"
-            ));
+            return Err(block.error(format_args!(
+                "align must be a power of two of at least 16 bytes, got {align}"
+            )));
         }
         let raw = flags.is_empty() || flags == "RAW";
         if raw && !is_boot {
             if block.segment.placement.is_some() {
-                return Err(format!("{name}: RAW segments have no RAM address"));
+                return Err(block.placement_error(
+                    "RAW segments have no RAM address; remove address, number or after",
+                ));
             }
             if block.includes.is_empty() {
-                return Err(format!("{name}: no RAW files"));
+                return Err(block.error("no RAW files; add at least one include directive"));
             }
             let paths = block
                 .includes
                 .iter()
-                .map(|include| object_path(include.name, root))
+                .map(|include| {
+                    object_path(include.name, root)
+                        .map_err(|error| block.error_at(include.location, error))
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             write_raw(
                 &mut script,
@@ -137,54 +156,81 @@ pub fn emit_with_startup(
                 .split_whitespace()
                 .any(|flag| flag != "OBJECT" && !(is_boot && flag == "BOOT"))
         {
-            return Err(format!(
-                "{name}: expected OBJECT or RAW. BOOT must also be OBJECT"
-            ));
+            return Err(block.error(format_args!(
+                "unsupported flags {flags:?}; use OBJECT, RAW or BOOT OBJECT"
+            )));
         }
 
         let (address, slot) = match block.segment.placement {
             Some(Placement::Address(address)) if address % align == 0 => {
                 (format!("0x{address:08x}"), None)
             }
-            Some(Placement::Address(_)) => {
-                return Err(format!("{name}: address is not {align}-byte aligned"));
+            Some(Placement::Address(address)) => {
+                return Err(block.placement_error(format_args!(
+                    "address {address:#010x} must be {align}-byte aligned"
+                )));
             }
             Some(Placement::Number(number)) if !is_boot && (0..=15).contains(&number) => {
                 let address = number << 24;
                 if address % align != 0 {
-                    return Err(format!(
-                        "{name}: numbered address is not {align}-byte aligned"
-                    ));
+                    return Err(block.placement_error(format_args!(
+                        "segment {number} starts at {address:#010x}, which is not {align}-byte aligned"
+                    )));
                 }
                 (format!("0x{address:08x}"), Some(number))
             }
-            Some(Placement::Number(_)) => return Err(format!("{name}: invalid segment number")),
+            Some(Placement::Number(_)) if is_boot => {
+                return Err(block.placement_error("BOOT needs a RAM address, not a segment number"));
+            }
+            Some(Placement::Number(number)) => {
+                return Err(block.placement_error(format_args!(
+                    "segment number must be 0 to 15, got {number}"
+                )));
+            }
             Some(Placement::After(target)) if !is_boot => {
-                let target = symbol(target)?;
+                let target = symbol(target)
+                    .map_err(|error| block.placement_error(format_args!("after: {error}")))?;
                 let slot = placed.get(target).copied().ok_or_else(|| {
-                    format!(
-                        "{name}: after {target} must refer to an earlier OBJECT segment in the wave"
-                    )
+                    let defined = spec.blocks.iter().any(|candidate| {
+                        candidate.kind == Kind::Segment && candidate.name == Some(target)
+                    });
+                    if defined {
+                        block.placement_error(format_args!(
+                            "after {target:?} requires that OBJECT segment earlier in the wave"
+                        ))
+                    } else {
+                        block.placement_error(format_args!(
+                            "after refers to unknown segment {target:?}"
+                        ))
+                    }
                 })?;
                 (format!("ALIGN(_{target}SegmentEnd, {align})"), slot)
             }
             Some(Placement::After(_)) => {
-                return Err("BOOT cannot be placed after another segment".into());
+                return Err(block.placement_error("BOOT cannot be placed after another segment"));
             }
             None if is_boot => (
                 format!("ALIGN(ADDR(.startup) + SIZEOF(.startup), {align})"),
                 None,
             ),
-            None => return Err(format!("{name}: expected address, number or after")),
+            None => {
+                return Err(
+                    block.error("missing placement; add an address, number or after directive")
+                );
+            }
         };
         if block.includes.is_empty() {
-            return Err(format!("{name}: no object files"));
+            return Err(block.error("no object files; add at least one include directive"));
         }
         let mut inputs = Vec::new();
         for include in &block.includes {
-            let path = object_path(include.name, root)?;
+            let path = object_path(include.name, root)
+                .map_err(|error| block.error_at(include.location, error))?;
             if !used_inputs.insert(path.clone()) {
-                return Err(format!("object file appears more than once: {path}"));
+                return Err(block.error_at(
+                    include.location,
+                    format_args!("object file appears more than once: {path:?}"),
+                ));
             }
             inputs.push(path);
         }
@@ -234,11 +280,11 @@ pub fn emit_with_startup(
         "  ASSERT((_BootStack & 7) == 0, \"BOOT stack must be 8-byte aligned\")\n",
         "  ASSERT((_BootBssStart & 3) == 0 && (_BootBssEnd & 3) == 0, \"BOOT BSS must be word-aligned\")\n",
     ));
-    if rest
+    if let Some(block) = rest
         .iter()
-        .any(|block| block.segment.entry.is_some() || block.segment.stack.is_some())
+        .find(|block| block.segment.entry.is_some() || block.segment.stack.is_some())
     {
-        return Err("entry and stack are only supported on the BOOT segment".into());
+        return Err(block.error("entry and stack are only supported on the BOOT segment"));
     }
     script.push_str("  _RomEnd = _rom;\n  /DISCARD/ : { *(.eh_frame .MIPS.abiflags) }\n}\n");
     Ok(Layout {
@@ -250,21 +296,31 @@ pub fn emit_with_startup(
 
 fn ordered_segments<'a>(spec: &'a Spec<'a>) -> Result<Vec<&'a Block<'a>>, String> {
     let mut waves = spec.blocks.iter().filter(|block| block.kind == Kind::Wave);
-    let wave = waves.next().ok_or("linker script needs one wave")?;
-    if waves.next().is_some() {
-        return Err("linker script currently supports only one wave".into());
+    let wave = waves
+        .next()
+        .ok_or_else(|| format!("{}: linker script needs one wave", spec.file))?;
+    if let Some(extra) = waves.next() {
+        return Err(extra.error("linker script currently supports only one wave"));
     }
     let mut names = HashSet::new();
     let mut segments = Vec::new();
     for include in &wave.includes {
         if !names.insert(include.name) {
-            return Err(format!("segment appears twice in wave: {}", include.name));
+            return Err(wave.error_at(
+                include.location,
+                format_args!("segment {:?} is included twice", include.name),
+            ));
         }
         let segment = spec
             .blocks
             .iter()
             .find(|block| block.kind == Kind::Segment && block.name == Some(include.name))
-            .ok_or_else(|| format!("unknown segment: {}", include.name))?;
+            .ok_or_else(|| {
+                wave.error_at(
+                    include.location,
+                    format_args!("include refers to unknown segment {:?}", include.name),
+                )
+            })?;
         segments.push(segment);
     }
     let mut boots = segments.iter().enumerate().filter(|(_, block)| {
@@ -275,9 +331,11 @@ fn ordered_segments<'a>(spec: &'a Spec<'a>) -> Result<Vec<&'a Block<'a>>, String
             .split_whitespace()
             .any(|flag| flag == "BOOT")
     });
-    let (boot_index, _) = boots.next().ok_or("wave needs a BOOT segment")?;
+    let (boot_index, _) = boots
+        .next()
+        .ok_or_else(|| wave.error("wave needs a BOOT segment"))?;
     if boots.next().is_some() {
-        return Err("wave has more than one BOOT segment".into());
+        return Err(wave.error("wave has more than one BOOT segment"));
     }
     // IPL3 loads BOOT first even if the wave lists assets before it.
     // Preserve the relative order of every other segment.

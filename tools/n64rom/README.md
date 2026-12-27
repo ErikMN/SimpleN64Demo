@@ -45,6 +45,7 @@ Multiple waves, 64DD, and some legacy options are not supported.
 
 Run these from the repo root. They need Rust 1.88 or later with Cargo, GNU Make, and the exported toolchain.
 Both inspection and ROM builds use `mips64-elf-cpp` so they expand target-specific macros the same way.
+Spec errors identify the source file and line, including directives from headers.
 Set `N64ROM_CPP` to use a different preprocessor.
 
 ```sh

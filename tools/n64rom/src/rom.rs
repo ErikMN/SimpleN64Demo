@@ -80,7 +80,8 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         return Err("ROM and ELF paths must be different".into());
     }
     let source = crate::preprocess(cpp, spec_file.as_os_str())?;
-    let spec = spec::parse(&source).map_err(|error| format!("{}: {error}", spec_file.display()))?;
+    let label = spec_file.to_string_lossy();
+    let spec = spec::parse(&source, &label)?;
     let scratch = Scratch::create_in(Path::new("."))?;
     let startup = scratch.0.join("startup.o");
     let asm = scratch.0.join("startup.s");
