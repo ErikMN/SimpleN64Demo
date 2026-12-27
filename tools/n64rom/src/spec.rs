@@ -1,5 +1,6 @@
 pub mod linker;
 
+use std::borrow::Cow;
 use std::fmt;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -352,6 +353,43 @@ fn source_lines<'a>(
         location.line = location.line.saturating_add(1);
         Some((current, line))
     })
+}
+
+pub(crate) fn included_files(source: &str) -> impl Iterator<Item = Cow<'_, str>> {
+    source.lines().filter_map(|line| {
+        let marker = line_marker(line)?;
+        // Only GNU CPP's file-entry markers (flag 1) identify include inputs.
+        let (_, flags) = line.rsplit_once('"')?;
+        flags
+            .split_whitespace()
+            .any(|flag| flag == "1")
+            .then(|| decode_marker_path(marker.file))
+    })
+}
+
+fn decode_marker_path(path: &str) -> Cow<'_, str> {
+    if !path.contains('\\') {
+        return Cow::Borrowed(path);
+    }
+
+    // Decode in one pass so a literal backslash followed by n stays literal.
+    let mut decoded = String::with_capacity(path.len());
+    let mut chars = path.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            decoded.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => decoded.push('\n'),
+            Some(c @ ('"' | '\\')) => decoded.push(c),
+            other => {
+                decoded.push('\\');
+                decoded.extend(other);
+            }
+        }
+    }
+    Cow::Owned(decoded)
 }
 
 fn line_marker(line: &str) -> Option<Location<'_>> {

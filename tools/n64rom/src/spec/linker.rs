@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::{Block, Kind, Placement, Spec, number};
-use crate::elf::OutputSection;
+use crate::elf::{MAX_RDRAM, OutputSection};
 
 const STARTUP_ADDRESS: u32 = 0x8000_0400;
 const BOOT_LOAD_SIZE: u32 = 1024 * 1024;
@@ -66,6 +66,15 @@ impl<'a> Wave<'a> {
         self.segments
             .iter()
             .map(|block| (block.name.unwrap(), block.segment.align.unwrap_or(16)))
+    }
+
+    pub fn input_paths(&self, root: Option<&str>) -> impl Iterator<Item = Result<String, String>> {
+        self.segments.iter().flat_map(move |block| {
+            block.includes.iter().map(move |include| {
+                object_path(include.name, root)
+                    .map_err(|error| block.error_at(include.location, error))
+            })
+        })
     }
 }
 
@@ -332,6 +341,18 @@ pub fn emit_wave(
         "  ASSERT((_BootStack & 7) == 0, \"BOOT stack must be 8-byte aligned\")\n",
         "  ASSERT((_BootBssStart & 3) == 0 && (_BootBssEnd & 3) == 0, \"BOOT BSS must be word-aligned\")\n",
     ));
+    // GNU ld can sign-extend MIPS symbols, but startup only uses the low 32 bits.
+    let stack_address = "(_BootStack & 0xffffffff)";
+    // The stack grows downward, so a pointer exactly at the end of RAM is valid.
+    let cached_end = 0x8000_0000 + MAX_RDRAM;
+    let uncached_end = 0xa000_0000 + MAX_RDRAM;
+    writeln!(
+        script,
+        "  ASSERT(({stack_address} > 0x80000000 && {stack_address} <= 0x{cached_end:08x}) || \
+         ({stack_address} > 0xa0000000 && {stack_address} <= 0x{uncached_end:08x}), \
+         \"BOOT stack must point into cached or uncached RDRAM\")"
+    )
+    .unwrap();
     if let Some(block) = rest
         .iter()
         .find(|block| block.segment.entry.is_some() || block.segment.stack.is_some())

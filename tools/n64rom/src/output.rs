@@ -24,6 +24,17 @@ pub fn destination(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+pub fn protect_input(input: &Path, outputs: &[&Path]) -> Result<(), String> {
+    // Outputs already have canonical parents. Follow input symlinks so an
+    // output spelling the target directly cannot replace a symlinked input.
+    if let Ok(path) = fs::canonicalize(input)
+        && outputs.iter().any(|output| **output == path)
+    {
+        return Err(format!("output would overwrite input {}", input.display()));
+    }
+    Ok(())
+}
+
 pub fn pair(elf_path: &Path, elf: &[u8], rom_path: &Path, rom: &[u8]) -> Result<(), String> {
     publish(&[(elf_path, elf), (rom_path, rom)])
 }

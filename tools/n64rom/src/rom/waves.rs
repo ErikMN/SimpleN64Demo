@@ -25,13 +25,12 @@ const RAM_SYMBOLS: [&str; 9] = [
 pub(super) fn build(
     tools: &LinkTools<'_>,
     waves: &[Wave<'_>],
-    rom_file: &Path,
-    elf_file: &Path,
+    (rom_file, elf_file): (&Path, &Path),
+    destinations: &[PathBuf],
     minimum: usize,
     print_map: bool,
     overlap: &elf::RamOverlap,
 ) -> Result<(), String> {
-    let destinations = elf_destinations(waves, elf_file, rom_file)?;
     let names = segment_names(waves);
     let boot = waves[0].segments().next().unwrap().0;
     let mut plan = Plan::default();
@@ -127,14 +126,18 @@ pub(super) fn build(
         .iter()
         .map(|(path, elf)| (path.as_path(), elf.as_slice()))
         .collect();
-    if files[0].0 != elf_file {
+    if files[0].0.as_path() != elf_file {
         outputs.push((elf_file, &files[0].1));
     }
     outputs.push((rom_file, &rom));
     output::publish(&outputs)
 }
 
-fn elf_destinations(waves: &[Wave<'_>], elf: &Path, rom: &Path) -> Result<Vec<PathBuf>, String> {
+pub(super) fn elf_destinations(
+    waves: &[Wave<'_>],
+    elf: &Path,
+    rom: &Path,
+) -> Result<Vec<PathBuf>, String> {
     let parent = elf.parent().ok_or("ELF output needs a parent directory")?;
     waves
         .iter()

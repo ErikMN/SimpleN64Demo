@@ -19,7 +19,8 @@ Read this when changing the linker script, startup code, or ROM writer.
   The two ROM symbols enclose the asset bytes, not the padding before the next segment.
 - BSS has an address and size in RAM but no ROM payload. Include it in overlap checks.
   The startup code clears only the BOOT segment's BSS and must work when that range is empty.
-  The entry must point to a word-aligned instruction in BOOT text, and the stack must be 8-byte aligned.
+  The entry must be word-aligned and inside BOOT text.
+  The stack must be 8-byte aligned in cached or uncached RAM. It may start at the end of RAM because it grows downward.
 - CPU sections must fit within 8 MiB of RAM, the limit with an Expansion Pak.
   A console without one has 4 MiB. Numbered RSP segments use separate addresses.
 - Check the linked ELF before extracting bytes. GNU ld can place unlisted sections in the ELF,

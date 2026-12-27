@@ -412,3 +412,156 @@ beginwave name "demo" include "boot" endwave
     assert!(lines.contains("boot.s"));
     assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), baseline);
 }
+
+#[test]
+fn build_options_require_a_value_before_the_next_flag() {
+    let dir = Fixture::new();
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    for flag in ["-r", "-e", "-s", "-I", "-D", "-U"] {
+        let result = dir.run(tool, &["build", flag, "-m", "spec"]);
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(&format!("{flag:?} needs a value"))
+        );
+    }
+    assert!(fs::read_dir(&dir.0).unwrap().next().is_none());
+}
+
+#[test]
+fn build_does_not_replace_its_inputs() {
+    let dir = Fixture::new();
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let source = b"#include \"layout.h\"\n";
+    dir.write("spec", source);
+    dir.write("layout.h", SPEC);
+    dir.write("boot.o", b"object input");
+    dir.write("shared data.bin", b"raw input");
+    dir.write("fixture.ipl3", [0; 4032]);
+
+    for input in [
+        "./spec",
+        "layout.h",
+        "boot.o",
+        "shared data.bin",
+        "fixture.ipl3",
+    ] {
+        let original = fs::read(dir.0.join(input)).unwrap();
+        let result = Command::new(tool)
+            .current_dir(&dir.0)
+            .env("N64ROM_CPP", "cpp")
+            .env("N64ROM_IPL3", dir.0.join("fixture.ipl3"))
+            .args(["build", "-r", input, "-e", "new.elf", "spec"])
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{input}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains("output would overwrite input"),
+            "{input}: {stderr}"
+        );
+        assert_eq!(fs::read(dir.0.join(input)).unwrap(), original);
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("spec", dir.0.join("alias.spec")).unwrap();
+        let result = dir.run(
+            tool,
+            &["build", "-r", "new.n64", "-e", "spec", "alias.spec"],
+        );
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("output would overwrite input"));
+        assert_eq!(fs::read(dir.0.join("spec")).unwrap(), source);
+    }
+    // A wave's automatic ELF name can collide with a RAW asset that is itself a linked ELF.
+    let mut linked_elf = [0; 20];
+    linked_elf[..7].copy_from_slice(b"\x7fELF\x01\x02\x01");
+    linked_elf[16..20].copy_from_slice(&[0, 2, 0, 8]);
+    dir.write("asset.elf", linked_elf);
+    dir.write(
+        "spec",
+        SPEC.replace("shared data.bin", "asset.elf")
+            + "beginwave name \"asset.elf\" include \"boot\" endwave\n",
+    );
+    let result = Command::new(tool)
+        .current_dir(&dir.0)
+        .env("N64ROM_CPP", "cpp")
+        .args(["build", "-r", "new.n64", "-e", "new.elf", "spec"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("output would overwrite input asset.elf")
+    );
+    assert_eq!(fs::read(dir.0.join("asset.elf")).unwrap(), linked_elf);
+    assert!(!dir.0.join("new.elf").exists());
+    assert!(!dir.0.join("new.n64").exists());
+}
+
+#[test]
+fn build_does_not_replace_headers_in_unusual_paths() {
+    let dir = Fixture::new();
+    dir.write("spec", b"#include \"layout.h\"\n");
+    for name in [
+        "<assets>",
+        "with\"quote",
+        r"with\literal\n",
+        "with\nnewline",
+    ] {
+        let folder = dir.0.join(name);
+        fs::create_dir(&folder).unwrap();
+        let header = folder.join("layout.h");
+        fs::write(&header, SPEC).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_n64rom"))
+            .current_dir(&dir.0)
+            .env("N64ROM_CPP", "cpp")
+            .args(["build", "-I"])
+            .arg(name)
+            .arg("-r")
+            .arg(&header)
+            .args(["-e", "new.elf", "spec"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{name:?}");
+        assert!(
+            stderr.contains("output would overwrite input"),
+            "{name:?}: {stderr}"
+        );
+        assert_eq!(fs::read(header).unwrap(), SPEC.as_bytes());
+        assert!(!dir.0.join("new.elf").exists());
+    }
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn validates_the_resolved_boot_stack_address() {
+    let dir = Fixture::new();
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    dir.write(
+        "boot.s",
+        ".text\n.globl boot, stack_top\nboot:\n nop\nstack_top = 0x807ffff8\n",
+    );
+    dir.write("fixture.ipl3", [0; 4032]);
+    stdout(dir.run(
+        "mips64-elf-as",
+        &["-EB", "-march=vr4300", "-mabi=32", "-o", "boot.o", "boot.s"],
+    ));
+    for stack in ["0", "0x80000000", "0x80800008", "0xa0800008", "0x80020004"] {
+        dir.write(
+            "spec",
+            format!("beginseg name boot flags BOOT OBJECT entry boot stack {stack} include \"boot.o\" endseg\nbeginwave name demo include boot endwave"),
+        );
+        let result = dir.run(tool, &["build", "-r", "demo.n64", "-e", "demo.elf", "spec"]);
+        assert!(!result.status.success(), "{stack}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("BOOT stack must"));
+        assert!(!dir.0.join("demo.n64").exists());
+        assert!(!dir.0.join("demo.elf").exists());
+    }
+    for stack in ["stack_top + 8", "0xa0800000"] {
+        dir.write(
+            "spec",
+            format!("beginseg name boot flags BOOT OBJECT entry boot stack {stack} include \"boot.o\" endseg\nbeginwave name demo include boot endwave"),
+        );
+        stdout(dir.run(tool, &["build", "-r", "demo.n64", "-e", "demo.elf", "spec"]));
+    }
+}

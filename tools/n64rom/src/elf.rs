@@ -4,7 +4,7 @@ const SECTION_HEADER_SIZE: usize = 40;
 const SHF_ALLOC: u32 = 2;
 const SHT_PROGBITS: u32 = 1;
 const SHT_NOBITS: u32 = 8;
-const MAX_RDRAM: u32 = 8 * 1024 * 1024;
+pub(crate) const MAX_RDRAM: u32 = 8 * 1024 * 1024;
 
 pub struct OutputSection {
     pub name: String,

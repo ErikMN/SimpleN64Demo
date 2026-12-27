@@ -27,6 +27,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     while let Some(arg) = args.next() {
         let next = |args: &mut std::slice::Iter<'_, std::ffi::OsString>| {
             args.next()
+                .filter(|value| !value.is_empty() && !value.as_encoded_bytes().starts_with(b"-"))
                 .cloned()
                 .ok_or_else(|| format!("{arg:?} needs a value"))
         };
@@ -75,6 +76,10 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     if rom_file == elf_file {
         return Err("ROM and ELF paths must be different".into());
     }
+    let explicit = [rom_file.as_path(), elf_file.as_path()];
+    let boot = boot_path()?;
+    output::protect_input(&spec_file, &explicit)?;
+
     let source = crate::preprocess(cpp, spec_file.as_os_str())?;
     let label = spec_file.to_string_lossy();
     let spec = spec::parse(&source, &label)?;
@@ -85,17 +90,43 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         root: root.as_deref(),
     };
     let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
+    let wave_elfs = if waves.len() > 1 {
+        waves::elf_destinations(&waves, &elf_file, &rom_file)?
+    } else {
+        Vec::new()
+    };
+    let destinations: Vec<_> = explicit
+        .into_iter()
+        .chain(wave_elfs.iter().map(PathBuf::as_path))
+        .collect();
+    output::protect_input(&spec_file, &destinations)?;
+    output::protect_input(&boot, &destinations)?;
+    for path in spec::included_files(&source) {
+        output::protect_input(Path::new(path.as_ref()), &destinations)?;
+    }
+    for input in waves
+        .iter()
+        .flat_map(|wave| wave.input_paths(root.as_deref()))
+    {
+        output::protect_input(Path::new(&input?), &destinations)?;
+    }
     match waves.as_slice() {
         [] => Err(format!("{label}: ROM build needs at least one wave")),
         [wave] => {
             let linked = tools.link(wave, None, print_map, &overlap)?;
-            let ipl3 = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
+            let ipl3 = read_limited(&boot, CODE_START - IPL3_START)?;
             let payload = tools.payload(linked.has_raw)?;
             let rom = image(&ipl3, &payload, minimum, elf::entry_address(&linked.elf)?)?;
             output::pair(&elf_file, &linked.elf, &rom_file, &rom)
         }
         _ => waves::build(
-            &tools, &waves, &rom_file, &elf_file, minimum, print_map, &overlap,
+            &tools,
+            &waves,
+            (&rom_file, &elf_file),
+            &wave_elfs,
+            minimum,
+            print_map,
+            &overlap,
         ),
     }
 }
