@@ -25,50 +25,81 @@ pub fn destination(path: &Path) -> Result<PathBuf, String> {
 }
 
 pub fn pair(elf_path: &Path, elf: &[u8], rom_path: &Path, rom: &[u8]) -> Result<(), String> {
-    if elf_path == rom_path {
-        return Err("ROM and ELF paths must be different".into());
+    publish(&[(elf_path, elf), (rom_path, rom)])
+}
+
+pub fn publish(outputs: &[(&Path, &[u8])]) -> Result<(), String> {
+    let mut paths = std::collections::HashSet::new();
+    let staged = outputs
+        .iter()
+        .map(|&(path, data)| {
+            if !paths.insert(path) {
+                return Err(format!("duplicate output path: {}", path.display()));
+            }
+            Stage::new(path, data)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    replace(staged)
+}
+
+struct Stage<'a> {
+    path: &'a Path,
+    scratch: Scratch,
+    had_previous: bool,
+}
+
+impl<'a> Stage<'a> {
+    fn new(path: &'a Path, data: &[u8]) -> Result<Self, String> {
+        // Stage beside the destination so each rename stays on the same filesystem.
+        let scratch = Scratch::create_in(path.parent().ok_or("output needs a parent directory")?)?;
+        fs::write(scratch.0.join("new"), data).map_err(|e| format!("{}: {e}", path.display()))?;
+        let had_previous = match fs::hard_link(path, scratch.0.join("previous")) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(format!("could not save {}: {e}", path.display())),
+        };
+        Ok(Self {
+            path,
+            scratch,
+            had_previous,
+        })
     }
 
-    // NOTE: Stage each file beside its destination so the final rename stays on the same filesystem.
-    let elf_stage = Scratch::create_in(
-        elf_path
-            .parent()
-            .ok_or("ELF output needs a parent directory")?,
-    )?;
-    let rom_stage = Scratch::create_in(
-        rom_path
-            .parent()
-            .ok_or("ROM output needs a parent directory")?,
-    )?;
-    let new_elf = elf_stage.0.join("new");
-    let new_rom = rom_stage.0.join("new");
-    let saved_elf = elf_stage.0.join("previous");
-    fs::write(&new_elf, elf).map_err(|e| format!("{}: {e}", elf_path.display()))?;
-    fs::write(&new_rom, rom).map_err(|e| format!("{}: {e}", rom_path.display()))?;
-
-    let had_elf = match fs::hard_link(elf_path, &saved_elf) {
-        Ok(()) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        Err(e) => return Err(format!("could not save {}: {e}", elf_path.display())),
-    };
-    fs::rename(new_elf, elf_path).map_err(|e| format!("{}: {e}", elf_path.display()))?;
-    if let Err(error) = fs::rename(new_rom, rom_path) {
-        let rollback = if had_elf {
-            fs::rename(&saved_elf, elf_path)
+    fn restore(self) -> Result<(), String> {
+        let saved = self.scratch.0.join("previous");
+        let result = if self.had_previous {
+            fs::rename(&saved, self.path)
         } else {
-            fs::remove_file(elf_path)
+            fs::remove_file(self.path)
         };
-        if let Err(restore_error) = rollback {
-            // IMPORTANT: Do not let Scratch delete the recovery copy if rollback fails.
-            std::mem::forget(elf_stage);
-            return Err(format!(
-                "{}: {error}; could not restore {}: {restore_error}; recovery path: {}",
-                rom_path.display(),
-                elf_path.display(),
-                saved_elf.display()
-            ));
+        if let Err(error) = result {
+            if self.had_previous {
+                // Keep the recovery copy if its rename failed.
+                std::mem::forget(self.scratch);
+                return Err(format!(
+                    "could not restore {}: {error}; recovery path: {}",
+                    self.path.display(),
+                    saved.display()
+                ));
+            }
+            return Err(format!("could not remove {}: {error}", self.path.display()));
         }
-        return Err(format!("{}: {error}", rom_path.display()));
+        Ok(())
+    }
+}
+
+fn replace(mut staged: Vec<Stage<'_>>) -> Result<(), String> {
+    for (index, file) in staged.iter().enumerate() {
+        if let Err(error) = fs::rename(file.scratch.0.join("new"), file.path) {
+            let mut message = format!("{}: {error}", file.path.display());
+            for installed in staged.drain(..index).rev() {
+                if let Err(error) = installed.restore() {
+                    message.push_str("; ");
+                    message.push_str(&error);
+                }
+            }
+            return Err(message);
+        }
     }
     Ok(())
 }
@@ -87,14 +118,22 @@ mod tests {
     }
 
     #[test]
-    fn restores_previous_elf_when_rom_cannot_be_replaced() {
+    fn restores_old_outputs_and_removes_new_ones_if_publish_fails() {
         let tmp = Scratch::create_in(&std::env::temp_dir()).unwrap();
-        let elf = tmp.0.join("demo.out");
+        let first = tmp.0.join("first");
+        let second = tmp.0.join("second");
         let rom = tmp.0.join("demo.n64");
-        fs::write(&elf, b"old ELF").unwrap();
-        fs::create_dir(&rom).unwrap();
-        assert!(pair(&elf, b"new ELF", &rom, b"new ROM").is_err());
-        assert_eq!(fs::read(&elf).unwrap(), b"old ELF");
-        assert!(rom.is_dir());
+        fs::write(&first, b"old ELF").unwrap();
+        fs::write(&rom, b"old ROM").unwrap();
+        let stages = vec![
+            Stage::new(&first, b"new ELF").unwrap(),
+            Stage::new(&second, b"other ELF").unwrap(),
+            Stage::new(&rom, b"new ROM").unwrap(),
+        ];
+        fs::remove_file(stages[2].scratch.0.join("new")).unwrap();
+        assert!(replace(stages).is_err());
+        assert_eq!(fs::read(first).unwrap(), b"old ELF");
+        assert!(!second.exists());
+        assert_eq!(fs::read(rom).unwrap(), b"old ROM");
     }
 }
