@@ -1,15 +1,22 @@
 CARGO ?= cargo
+PYTHON ?= python3
+DEMO ?=
 SPEC ?= SimpleN64Demo/spec
 INCLUDE_DIR ?=
 TOOLCHAIN_BIN ?= ../../n64chain/tools/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help build test install inspect-spec emit-linker-script emit-startup
+.PHONY: help build test test-demos install inspect-spec emit-linker-script emit-startup
+.PHONY: rustfmt rustfmt-check clippy
 
 help:
 	@printf '%s\n' \
 	  'build               Build the Rust tool' \
+	  'rustfmt             Format the Rust source' \
+	  'rustfmt-check       Check Rust formatting without editing files' \
+	  'clippy              Lint Rust code and tests, treating warnings as errors' \
 	  'test                Run the tests (no SDK needed)' \
+	  'test-demos          Try SDK demo builds and write a report (optional DEMO filter)' \
 	  'install             Install n64rom and boot data in TOOLCHAIN_BIN' \
 	  'inspect-spec        Show the segments and waves in SPEC' \
 	  'emit-linker-script  Print a GNU ld script for SPEC' \
@@ -21,8 +28,20 @@ help:
 build:
 	@$(CARGO) build
 
+rustfmt:
+	@$(CARGO) fmt
+
+rustfmt-check:
+	@$(CARGO) fmt -- --check
+
+clippy:
+	@$(CARGO) clippy --all-targets -- -D warnings
+
 test:
 	@$(CARGO) test
+
+test-demos:
+	@$(PYTHON) tests/build_demos.py --cargo "$(CARGO)" --toolchain "$(abspath $(TOOLCHAIN_BIN)/../..)" --match "$(DEMO)"
 
 inspect-spec emit-linker-script:
 	@cd ../.. && PATH="$(abspath $(TOOLCHAIN_BIN)):$$PATH" \

@@ -70,6 +70,32 @@ make -C tools/n64rom test
 make -C tools/n64rom install
 ```
 
+Use `make -C tools/n64rom rustfmt` to format the Rust code, or `rustfmt-check` to check without editing.
+Run `make -C tools/n64rom clippy` to lint the code and tests.
+
 The tests use the host `cpp` and do not need the SDK. Use `install` after changing the tool to update an existing host export.
+
+### Test SDK compatibility
+
+With Python 3.9 or later and an exported toolchain, run this from the repo root:
+
+```sh
+make -C tools/n64rom test-demos
+make -C tools/n64rom test-demos DEMO=onetri
+```
+
+This builds the current tool and tries the default Make target in each SDK directory with a spec.
+It also builds both project demos. Builds run in temporary copies and do not launch an emulator.
+Each directory gets one result, even if it has several spec variants. `DEMO` filters by path.
+
+- **PASS:** The Makefile used `n64rom` and produced a ROM.
+- **ROM FAIL:** `n64rom` or its `makemask` entry point returned an error. Read the log for the cause.
+- **LINK FAIL:** The linker reported an unresolved reference while building the ROM.
+- **BUILD FAIL:** Something outside the ROM commands failed, such as a compiler error or missing SDK input.
+- **SKIP / TIMEOUT:** No ROM was verified for this directory.
+
+The command prints the path to `report.txt` and the per-demo logs.
+Status colors appear only in the terminal. Set `NO_COLOR=1` to turn them off.
+It exits nonzero unless every selected demo produced a ROM.
 
 See [ROM layout notes](docs/rom-layout.md) for what to check when changing the linker or ROM writer.
