@@ -267,16 +267,21 @@ fn ordered_segments<'a>(spec: &'a Spec<'a>) -> Result<Vec<&'a Block<'a>>, String
             .ok_or_else(|| format!("unknown segment: {}", include.name))?;
         segments.push(segment);
     }
-    let boot = segments.first().ok_or("wave has no segments")?;
-    if !boot
-        .segment
-        .flags
-        .unwrap_or_default()
-        .split_whitespace()
-        .any(|flag| flag == "BOOT")
-    {
-        return Err("first segment in wave must have the BOOT flag".into());
+    let mut boots = segments.iter().enumerate().filter(|(_, block)| {
+        block
+            .segment
+            .flags
+            .unwrap_or_default()
+            .split_whitespace()
+            .any(|flag| flag == "BOOT")
+    });
+    let (boot_index, _) = boots.next().ok_or("wave needs a BOOT segment")?;
+    if boots.next().is_some() {
+        return Err("wave has more than one BOOT segment".into());
     }
+    // IPL3 loads BOOT first even if the wave lists assets before it.
+    // Preserve the relative order of every other segment.
+    segments[..=boot_index].rotate_right(1);
     Ok(segments)
 }
 

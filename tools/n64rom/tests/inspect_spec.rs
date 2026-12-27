@@ -72,7 +72,7 @@ fn emits_linker_script_in_wave_order() {
 }
 
 #[test]
-fn refuses_a_wave_without_a_boot_segment_first() {
+fn refuses_a_wave_without_a_boot_segment() {
     let result = run(
         "emit-linker-script",
         "no-boot-first.spec",
@@ -80,10 +80,7 @@ fn refuses_a_wave_without_a_boot_segment_first() {
     );
     assert!(!result.status.success());
     assert!(result.stdout.is_empty());
-    assert!(
-        String::from_utf8_lossy(&result.stderr)
-            .contains("first segment in wave must have the BOOT flag")
-    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("wave needs a BOOT segment"));
 }
 
 #[test]

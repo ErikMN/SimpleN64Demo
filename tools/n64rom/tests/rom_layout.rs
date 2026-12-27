@@ -9,7 +9,7 @@ beginseg name "boot" flags BOOT OBJECT entry boot stack 0x80020000 include "boot
 beginseg name "repeat" flags RAW include "shared data.bin" endseg
 beginseg name "object" flags OBJECT address 0x80010000 include "data.o" endseg
 beginseg name "asset" flags RAW align 64 maxsize 5 include "shared data.bin" include "tail.bin" endseg
-beginwave name "demo" include "boot" include "asset" include "object" include "repeat" endwave
+beginwave name "demo" include "asset" include "object" include "boot" include "repeat" endwave
 "#;
 
 struct Fixture(PathBuf);
