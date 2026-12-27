@@ -14,8 +14,8 @@ BINDIR = $(N64_TOOLCHAIN)/tools/bin
 # Compiler, linker and binary tools:
 CC = $(BINDIR)/mips64-elf-gcc
 LD = $(BINDIR)/mips64-elf-ld
-MAKEROM = $(BINDIR)/spicy
-MAKEMASK = $(BINDIR)/makemask
+N64ROM = $(BINDIR)/n64rom
+IPL3 = $(BINDIR)/boot.6102
 PIFDATA = $(BINDIR)/pifdata.bin
 
 # Library path:
@@ -72,17 +72,17 @@ CFLAGS = $(LCDEFS) $(LCINCS) $(LCOPTS) $(GCCFLAG) $(OPTIMIZER)
 .PHONY: all
 all: $(TARGETS)
 
+$(CODEFILES:.c=.o): $(HFILES) $(NUSYSINCDIR)/nusys.h
+
 # Make the codesegment:
 $(CODESEGMENT): $(CODEOBJECTS)
 	@$(ECHO) "${CYAN}*** Linking codesegment from ${LIGHT_RED}$(CODEOBJECTS)${NC}"
 	$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
 
 # Make the ROM file:
-$(TARGETS) $(APP): spec $(OBJECTS)
+$(TARGETS) $(APP) &: spec $(NUSYSINCDIR)/nusys.h $(OBJECTS) $(N64ROM) $(IPL3)
 	@$(ECHO) "${PURPLE}*** Making ROM${NC}"
-	$(MAKEROM) -s 9 -r $(TARGETS) -e $(APP) spec -I$(NUSYSINCDIR)
-	@$(ECHO) "${BLUE}*** Masking ROM${NC}"
-	$(MAKEMASK) $(TARGETS)
+	$(N64ROM) build -s 9 -r $(TARGETS) -e $(APP) spec -I$(NUSYSINCDIR)
 	@$(ECHO) "\e[32m*** Done! Output: ${YELLOW}$(TARGETS)\e[0m"
 
 # Run using CEN64:
@@ -124,7 +124,7 @@ vars:
 	@echo "N64KITDIR:" $(N64KITDIR)
 	@echo "N64LIB:" $(N64LIB)
 	@echo "MKDEPOPT:" $(MKDEPOPT)
-	@echo "MAKEROM:" $(MAKEROM)
+	@echo "N64ROM:" $(N64ROM)
 	@echo "CFLAGS:" $(CFLAGS)
 	@echo "LDFLAGS:" $(LDFLAGS)
 	@echo "LCINCS: " $(LCINCS)

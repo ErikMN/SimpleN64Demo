@@ -28,6 +28,10 @@ fi
 # Reuse existing toolchain if already built:
 if [ -f "${OUT_DIR}/.toolchain_built" ]; then
   echo "${FMT_YELLOW}*** Existing toolchain detected, reusing it${FMT_RESET}"
+  if [ ! -x "$OUT_DIR/tools/bin/n64rom" ] || [ ! -f "$OUT_DIR/tools/bin/boot.6102" ]; then
+    docker build --target n64rom-export \
+      --output type=local,dest="${SCRIPT_DIR}" "${SCRIPT_DIR}"
+  fi
   exit 0
 fi
 

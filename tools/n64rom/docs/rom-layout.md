@@ -1,0 +1,26 @@
+# ROM layout notes
+
+Read this when changing the linker script, startup code, or ROM writer.
+
+- The ROM contains the 6102 boot code first. Our startup code follows it at offset `0x1000`
+  and starts at RAM address `0x80000400`. If a spec gives the BOOT segment a fixed address,
+  keep the gap between startup and BOOT the same in ROM and RAM.
+- A segment's RAM address is not generally its ROM offset. The plain demo uses
+  `_staticSegmentRomStart` to copy data from the cartridge and `_codeSegmentEnd` to find room for it in RAM.
+- BSS has an address and size in RAM but no ROM payload. Include it in overlap checks.
+  The startup code clears only the BOOT segment's BSS and must work when that range is empty.
+  The entry must point to a word-aligned instruction in BOOT text, and the stack must be 8-byte aligned.
+- CPU sections must fit within 8 MiB of RAM, the limit with an Expansion Pak.
+  A console without one has 4 MiB. Numbered RSP segments use separate addresses.
+- Check the linked ELF before extracting bytes. GNU ld can place unlisted sections in the ELF,
+  but objcopy extracts only the sections requested by the ROM builder. Reject unhandled allocated sections.
+
+For a layout change, build both demos and check the ELF with `mips64-elf-objdump -h`
+and `mips64-elf-nm`. Check the startup entry, the ROM offsets, and the RAM-only sections.
+Then boot the ROMs. A successful link does not prove that the game will run.
+
+The [Nintendo makerom manual][makerom] describes the spec format.
+The [GNU ld manual][ld] explains how `AT(...)` sets the load address.
+
+[makerom]: https://ultra64.ca/files/documentation/online-manuals/man/n64man/tools/makerom.html
+[ld]: https://sourceware.org/binutils/docs/ld/Output-Section-LMA.html

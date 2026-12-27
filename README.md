@@ -54,6 +54,8 @@ make export-toolchain
 make build-demo
 ```
 
+If you already exported the toolchain before it included `n64rom`, run `make export-toolchain` once to add it.
+
 Once `n64chain/` is in place, just run `make build-demo`. It uses the demo and emulator selected in `build.sh`.
 You do not need `make docker-build-image` for host builds.
 To run Make directly, run these from the repo root in the same terminal:
@@ -77,6 +79,8 @@ For other Linux distributions you will have to install the dependencies manually
 Look in the package list for Debian or Fedora to get an idea of what is needed.
 
 Then directly run:
+
+Direct setup also needs Rust 1.88 or later with Cargo, plus `curl` for the boot data download.
 
 ```bash
 ./setup_n64_toolchain.sh

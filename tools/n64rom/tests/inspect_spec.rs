@@ -1,0 +1,108 @@
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn inspect(spec: &str, options: &[&str]) -> Output {
+    run("inspect-spec", spec, options)
+}
+
+fn run(command: &str, spec: &str, options: &[&str]) -> Output {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    Command::new(env!("CARGO_BIN_EXE_n64rom"))
+        .current_dir(fixtures)
+        .env("N64ROM_CPP", "cpp")
+        .args([command, spec])
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn expands_macros_and_preserves_wave_order() {
+    let result = inspect("demo.spec", &["-I", "headers"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap(),
+        concat!(
+            "segment data\n  number: 2\n  include: $(ROOT)/data file.o\n\n",
+            "segment main\n  flags: BOOT OBJECT\n  address: 0x80000400\n",
+            "  entry: start\n  stack: mainStack + 0x1000\n  include: main.o\n\n",
+            "wave demo\n  include: main\n  include: data\n",
+        ),
+    );
+}
+
+#[test]
+fn reports_missing_header_without_printing_partial_spec() {
+    let result = inspect("demo.spec", &[]);
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("layout.h"));
+}
+
+#[test]
+fn emits_linker_script_in_wave_order() {
+    let result = run("emit-linker-script", "link.spec", &[]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let script = String::from_utf8(result.stdout).unwrap();
+    let code = script.find(".n64.code 0x80002500 : AT(_rom)").unwrap();
+    let data = script.find(".n64.data 0x02000000 : AT(_rom)").unwrap();
+    assert!(code < data);
+    assert!(script.contains("_BootBssStart = _codeSegmentBssStart;"));
+    assert!(script.contains("_BootBssEnd = _codeSegmentBssEnd;"));
+    assert!(script.contains("_BootStack = stack + 0x1000;"));
+    assert!(
+        script.contains("_BootEntry >= _codeSegmentTextStart && _BootEntry < _codeSegmentTextEnd")
+    );
+    assert!(script.contains("(_BootEntry & 3) == 0"));
+    assert!(script.contains("(_BootStack & 7) == 0"));
+    assert!(script.contains("_rom = _RomStart + (0x80002500 - ADDR(.startup));"));
+    assert!(script.contains("_rom += SIZEOF(.n64.data);"));
+    assert!(script.contains(".n64.data.bss ADDR(.n64.data) + SIZEOF(.n64.data) (NOLOAD)"));
+    assert!(!script.contains("_rom += SIZEOF(.n64.data.bss)"));
+    assert!(script.contains("\"assets/data file.o\"(.data .data.*)"));
+}
+
+#[test]
+fn refuses_a_wave_without_a_boot_segment_first() {
+    let result = run(
+        "emit-linker-script",
+        "no-boot-first.spec",
+        &["-I", "headers"],
+    );
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("first segment in wave must have the BOOT flag")
+    );
+}
+
+#[test]
+fn emits_startup_without_a_spec() {
+    let output = Command::new(env!("CARGO_BIN_EXE_n64rom"))
+        .arg("emit-startup")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let source = String::from_utf8(output.stdout).unwrap();
+    assert!(source.contains("_start:"));
+    for symbol in ["_BootBssStart", "_BootBssEnd", "_BootStack", "_BootEntry"] {
+        assert!(source.contains(&format!("%hi({symbol})")));
+        assert!(source.contains(&format!("%lo({symbol})")));
+    }
+}
+
+#[test]
+fn emit_startup_rejects_a_spec_argument() {
+    let output = run("emit-startup", "link.spec", &[]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+}

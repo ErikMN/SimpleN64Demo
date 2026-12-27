@@ -1,0 +1,218 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::{elf, output, spec};
+
+pub const CODE_START: usize = 0x1000;
+const IPL3_START: usize = 0x40;
+const CHECKSUM_END: usize = CODE_START + 0x100000;
+const MAX_SIZE: usize = 64 * 1024 * 1024;
+
+pub fn build(args: &[std::ffi::OsString]) -> Result<(), String> {
+    let mut args = args.iter();
+    let mut cpp = crate::spec_preprocessor();
+    let (mut spec_file, mut rom_file, mut elf_file) = (None, None, None);
+    let mut minimum = 0;
+    while let Some(arg) = args.next() {
+        let next = |args: &mut std::slice::Iter<'_, std::ffi::OsString>| {
+            args.next()
+                .cloned()
+                .ok_or_else(|| format!("{arg:?} needs a value"))
+        };
+        match arg.to_str() {
+            Some("-r") => rom_file = Some(PathBuf::from(next(&mut args)?)),
+            Some("-e") => elf_file = Some(PathBuf::from(next(&mut args)?)),
+            Some("-s") => {
+                let value = next(&mut args)?;
+                minimum = value
+                    .to_str()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .and_then(|v| v.checked_mul(125_000))
+                    .filter(|&v| v <= MAX_SIZE)
+                    .ok_or("invalid ROM size in megabits")?;
+            }
+            Some("-I") => {
+                cpp.arg("-I").arg(next(&mut args)?);
+            }
+            _ if arg.as_encoded_bytes().starts_with(b"-I") => {
+                cpp.arg(arg);
+            }
+            _ if arg.as_encoded_bytes().starts_with(b"-") => {
+                return Err(format!("unknown build option {arg:?}"));
+            }
+            _ if spec_file.is_none() => spec_file = Some(PathBuf::from(arg)),
+            _ => return Err(format!("unexpected argument {arg:?}")),
+        }
+    }
+
+    let spec_file = spec_file.ok_or("build needs a spec file")?;
+    let rom_file = output::destination(&rom_file.ok_or("build needs -r <rom>")?)?;
+    let elf_file = output::destination(&elf_file.ok_or("build needs -e <elf>")?)?;
+    if rom_file == elf_file {
+        return Err("ROM and ELF paths must be different".into());
+    }
+    let source = crate::preprocess(cpp, spec_file.as_os_str())?;
+    let spec = spec::parse(&source).map_err(|error| format!("{}: {error}", spec_file.display()))?;
+    let scratch = Scratch::create_in(Path::new("."))?;
+    let startup = scratch.0.join("startup.o");
+    let asm = scratch.0.join("startup.s");
+    let script = scratch.0.join("build.ld");
+    let elf = scratch.0.join("demo.elf");
+    let payload = scratch.0.join("payload.bin");
+
+    let root = std::env::var("ROOT").ok();
+    let startup_name = startup.to_str().ok_or("startup path is not UTF-8")?;
+    let layout = spec::linker::emit_with_startup(&spec, root.as_deref(), startup_name)?;
+    write(&script, layout.script.as_bytes())?;
+    write(&asm, crate::STARTUP.as_bytes())?;
+    run(Command::new("mips64-elf-as")
+        .args(["--fatal-warnings", "-EB", "-march=vr4300", "-mabi=32"])
+        .arg("-o")
+        .arg(&startup)
+        .arg(&asm))?;
+    run(Command::new("mips64-elf-ld")
+        .args(["--fatal-warnings", "-G", "0", "-T"])
+        .arg(&script)
+        .arg("-o")
+        .arg(&elf))?;
+    let elf_bytes = read_limited(&elf, 2 * MAX_SIZE)?;
+    // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
+    elf::validate(&elf_bytes, &layout.sections)?;
+    run(Command::new("mips64-elf-objcopy")
+        .args(["-O", "binary", "-j", ".startup", "-j", ".n64.*"])
+        .arg(&elf)
+        .arg(&payload))?;
+
+    let ipl3 = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
+    let payload = read_limited(&payload, MAX_SIZE - CODE_START)?;
+    let rom = image(&ipl3, &payload, minimum)?;
+    output::pair(&elf_file, &elf_bytes, &rom_file, &rom)
+}
+
+fn boot_path() -> Result<PathBuf, String> {
+    if let Some(path) = std::env::var_os("N64ROM_IPL3") {
+        return Ok(path.into());
+    }
+    let binary = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(binary.with_file_name("boot.6102"))
+}
+
+fn run(command: &mut Command) -> Result<(), String> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let status = command.status().map_err(|e| format!("{program}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} failed ({status})"))
+    }
+}
+
+fn read_limited(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(max as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() > max {
+        return Err(format!("{} exceeds {max} bytes", path.display()));
+    }
+    Ok(bytes)
+}
+
+fn write(path: &Path, data: &[u8]) -> Result<(), String> {
+    fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub struct Scratch(pub PathBuf);
+
+impl Scratch {
+    pub fn create_in(parent: &Path) -> Result<Self, String> {
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_nanos();
+        let path = parent.join(format!(".n64rom-{}-{time}", std::process::id()));
+        fs::create_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn image(ipl3: &[u8], payload: &[u8], minimum: usize) -> Result<Vec<u8>, String> {
+    if ipl3.len() != CODE_START - IPL3_START {
+        return Err("boot.6102 must be exactly 4032 bytes".into());
+    }
+    if payload.is_empty() || payload.len() > MAX_SIZE - CODE_START || minimum > MAX_SIZE {
+        return Err("invalid ROM payload or requested size".into());
+    }
+
+    let size = (CODE_START + payload.len())
+        .max(minimum)
+        .max(CHECKSUM_END)
+        .next_multiple_of(4);
+    let mut rom = vec![0; size];
+    // NOTE: Keep the old demos' header defaults. The initial CPU address must match .startup in the linker script.
+    rom[..16].copy_from_slice(&[
+        0x80, 0x37, 0x12, 0x40, 0, 0, 0, 0x0f, 0x80, 0, 4, 0, 0, 0, 0x14, 0x4c,
+    ]);
+    rom[IPL3_START..CODE_START].copy_from_slice(ipl3);
+    rom[CODE_START..CODE_START + payload.len()].copy_from_slice(payload);
+    let (first, second) = checksum_6102(&rom[CODE_START..CHECKSUM_END]);
+    rom[0x10..0x14].copy_from_slice(&first.to_be_bytes());
+    rom[0x14..0x18].copy_from_slice(&second.to_be_bytes());
+    Ok(rom)
+}
+
+// The 6102 checksum covers the first 1 MiB after the boot data, including any padding.
+fn checksum_6102(payload: &[u8]) -> (u32, u32) {
+    let seed = 0xf8ca_4ddc_u32;
+    let (mut sum, mut carry, mut xor, mut rot, mut mix, mut total) =
+        (seed, seed, seed, seed, seed, seed);
+    for &chunk in payload.as_chunks::<4>().0 {
+        let word = u32::from_be_bytes(chunk);
+        let (next, overflow) = sum.overflowing_add(word);
+        sum = next;
+        carry = carry.wrapping_add(u32::from(overflow));
+        xor ^= word;
+        let rotated = word.rotate_left(word & 31);
+        rot = rot.wrapping_add(rotated);
+        mix ^= if mix > word { rotated } else { sum ^ word };
+        total = total.wrapping_add(word ^ rot);
+    }
+    (sum ^ carry ^ xor, rot ^ mix ^ total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_boot_and_payload_and_pads_to_requested_size() {
+        let boot = [0x55; CODE_START - IPL3_START];
+        let image = image(&boot, &[1, 2, 3, 4], 1_125_000).unwrap();
+        assert_eq!(image.len(), 1_125_000);
+        assert_eq!(&image[IPL3_START..CODE_START], &boot);
+        assert_eq!(&image[CODE_START..CODE_START + 4], &[1, 2, 3, 4]);
+        assert!(image[CODE_START + 4..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn checksum_of_zeroed_payload() {
+        assert_eq!(
+            checksum_6102(&vec![0; 0x100000]),
+            (0xf8ca_4ddc, 0x303a_4ddc)
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_size_boot_data() {
+        assert!(image(&[0; 16], &[1], 0).is_err());
+    }
+}

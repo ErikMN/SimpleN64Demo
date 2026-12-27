@@ -4,7 +4,6 @@
 #
 # https://ultra64.ca/resources/software/
 # https://github.com/tj90241/n64chain
-# https://github.com/trhodeos/modern-n64sdk?tab=readme-ov-file
 # https://github.com/n64dev/cen64
 # https://github.com/gopher64/gopher64
 #
@@ -23,39 +22,18 @@ FMT_RESET=$(printf '\033[0m')
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 
 FORCE_REBUILD=0
-if [ "${1:-}" = "--rebuild" ]; then
-  FORCE_REBUILD=1
-fi
+INSTALL_N64ROM=1
+for option in "$@"; do
+  case "$option" in
+    --rebuild) FORCE_REBUILD=1 ;;
+    --without-n64rom) INSTALL_N64ROM=0 ;;
+    *) echo "Unknown option: $option" >&2; exit 1 ;;
+  esac
+done
 
 N64_TOOL_CHAIN="$SCRIPT_DIR/n64chain"
-
-SPICY_VER="0.6.2"
-MAKEMASK_VER="0.2.2"
-
 OS=$(uname)
-ARCH=$(uname -m)
-PLATFORM="linux_amd64"
 
-# Check platform:
-if [ "$OS" = "Linux" ]; then
-  if [ "$ARCH" = "arm64" ]; then
-    PLATFORM="linux_arm64"
-  elif [ "$ARCH" = "x86_64" ]; then
-    PLATFORM="linux_amd64"
-  fi
-elif [ "$OS" = "Darwin" ]; then
-  if [ "$ARCH" = "arm64" ]; then
-    PLATFORM="darwin_arm64"
-  elif [ "$ARCH" = "x86_64" ]; then
-    PLATFORM="darwin_amd64"
-  fi
-else
-  echo "${FMT_BOLD}${FMT_RED}*** Unsupported platform: ${PLATFORM}${FMT_RESET}"
-  exit 1
-fi
-
-SPICY_URL="https://github.com/trhodeos/spicy/releases/download/v${SPICY_VER}/spicy_${SPICY_VER}_${PLATFORM}.tar.gz"
-MAKEMASK_URL="https://github.com/trhodeos/makemask/releases/download/v${MAKEMASK_VER}/makemask_${MAKEMASK_VER}_${PLATFORM}.tar.gz"
 SDK_URL="https://ultra64.ca/files/software/other/sdks/n64sdk.7z"
 PIF_URL="https://archive.org/download/mame-0.221-roms-merged/aleck64.zip/pifdata.bin"
 
@@ -97,25 +75,6 @@ intall_tools() {
     echo "${FMT_RED}*** Failed to download N64 SDK${FMT_RESET}"
     return 1
   }
-  wget -nc -P "$N64_TOOL_CHAIN" "$SPICY_URL" || {
-    echo "${FMT_RED}*** Failed to download spicy${FMT_RESET}"
-    return 1
-  }
-  wget -nc -P "$N64_TOOL_CHAIN" "$MAKEMASK_URL" || {
-    echo "${FMT_RED}*** Failed to download makemask${FMT_RESET}"
-    return 1
-  }
-
-  # Install tools:
-  tar -xzf "$N64_TOOL_CHAIN/spicy_${SPICY_VER}_${PLATFORM}.tar.gz" --directory="$N64_TOOL_CHAIN/tools/bin" spicy || {
-    echo "${FMT_RED}*** Failed to install spicy${FMT_RESET}"
-    return 1
-  }
-  tar -xzf "$N64_TOOL_CHAIN/makemask_${MAKEMASK_VER}_${PLATFORM}.tar.gz" --directory="$N64_TOOL_CHAIN/tools/bin" makemask || {
-    echo "${FMT_RED}*** Failed to install makemask${FMT_RESET}"
-    return 1
-  }
-
   # Install SDK:
   if [ ! -d "$N64_TOOL_CHAIN/N64_SDK" ]; then
     7z x "$N64_TOOL_CHAIN/n64sdk.7z" -o"$N64_TOOL_CHAIN/N64_SDK"
@@ -129,36 +88,6 @@ intall_tools() {
     mv "$N64_TOOL_CHAIN/N64_SDK/ultra/GCC/mipse/lib/LIBKMC.A" "$N64_TOOL_CHAIN/N64_SDK/ultra/GCC/mipse/lib/libkmc.a"
   fi
 
-  # Update PRdefs with the new tools:
-  cat <<EOF >"$N64_TOOL_CHAIN/N64_SDK/ultra/usr/include/make/PRdefs"
-#
-# for N64OS PC
-#
-
-# application name
-CC = mips64-elf-gcc
-LD = mips64-elf-ld
-MAKEROM = spicy
-
-# library path
-LIB = \$(ROOT)/usr/lib
-LPR = \$(LIB)/PR
-
-# include path
-INC = \$(ROOT)/usr/include
-
-# gcc option
-GCCFLAG = -c -I\$(INC) -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D_LANGUAGE_C -D_ULTRA64 -D__EXTENSIONS__ -mabi=32 -march=vr4300 -mtune=vr4300
-CFLAGS = \$(LCDEFS) \$(LCINCS) \$(LCOPTS) \$(GCCFLAG) \$(OPTIMIZER)
-
-# common rules
-COMMONRULES = \$(ROOT)/usr/include/make/commonrules
-
-# for CELF
-CELFRULES = \$(ROOT)/usr/include/make/celfrules
-
-include \$(ROOT)/usr/include/make/celfdefs
-EOF
   echo "${FMT_GREEN}*** Setup SDK and tools done.${FMT_RESET}"
 }
 
@@ -212,5 +141,8 @@ setup_emulator() {
 build_toolchain || exit 1
 intall_tools || exit 1
 setup_emulator || exit 1
+if [ "$INSTALL_N64ROM" -eq 1 ]; then
+  "$SCRIPT_DIR/tools/n64rom/install.sh" "$N64_TOOL_CHAIN/tools/bin"
+fi
 echo "${FMT_BOLD}${FMT_GREEN}*** N64 toolchain and SDK setup OK!${FMT_RESET}"
 touch "$N64_TOOL_CHAIN/.toolchain_built"

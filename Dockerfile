@@ -1,3 +1,14 @@
+# Build n64rom separately so Rust is not needed in the demo build image.
+FROM rust:1.88-bookworm AS n64rom
+WORKDIR /build
+COPY tools/n64rom/Cargo.toml tools/n64rom/Cargo.lock tools/n64rom/install.sh ./
+COPY tools/n64rom/src ./src
+RUN ./install.sh /out
+
+# Export just n64rom and its boot data to update an existing host toolchain.
+FROM scratch AS n64rom-export
+COPY --from=n64rom /out/ /n64chain/tools/bin/
+
 FROM ubuntu:noble AS builder
 
 COPY pkg/debian_dependencies.txt /opt/
@@ -10,12 +21,15 @@ COPY setup_n64_toolchain.sh /opt/
 
 RUN chmod +x /opt/setup_n64_toolchain.sh
 
-# Execute setup_n64_toolchain.sh during image build:
-RUN /opt/setup_n64_toolchain.sh
+# Set up the cross-compiler and SDK. The Rust stage supplies n64rom.
+RUN /opt/setup_n64_toolchain.sh --without-n64rom
 
 # Copy the init script here so editing it does not rebuild the toolchain:
 COPY init_n64_env.sh /opt/
 RUN chmod +x /opt/init_n64_env.sh
+
+# Copy n64rom last so changes to it do not rebuild the cross-compiler.
+COPY --from=n64rom /out/ /opt/n64chain/tools/bin/
 
 FROM scratch
 COPY --from=builder /opt/n64chain /n64chain
