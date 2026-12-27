@@ -382,3 +382,33 @@ beginwave name "demo" include "boot" endwave
             .any(|line| line.ends_with("80000400 T boot"))
     );
 }
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn preserves_source_lines_in_the_elf_without_changing_the_rom() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write(
+        "spec",
+        r#"
+beginseg name "boot" flags BOOT OBJECT entry boot stack 0x80020000 include "boot.o" endseg
+beginwave name "demo" include "boot" endwave
+"#,
+    );
+    dir.write("boot.s", ".text\n.globl boot\nboot:\n nop\n");
+    let assemble = ["-EB", "-march=vr4300", "-mabi=32", "-o", "boot.o", "boot.s"];
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let build = ["build", "-r", "demo.n64", "-e", "demo.elf", "spec"];
+
+    stdout(dir.run("mips64-elf-as", &assemble));
+    stdout(dir.run(tool, &build));
+    let baseline = fs::read(dir.0.join("demo.n64")).unwrap();
+    let no_debug = stdout(dir.run("mips64-elf-objdump", &["-h", "demo.elf"]));
+    assert!(!no_debug.contains(".debug_line"));
+
+    stdout(dir.run("mips64-elf-as", &[&["--gdwarf-2"][..], &assemble].concat()));
+    stdout(dir.run(tool, &build));
+    let lines = stdout(dir.run("mips64-elf-objdump", &["--dwarf=decodedline", "demo.elf"]));
+    assert!(lines.contains("boot.s"));
+    assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), baseline);
+}

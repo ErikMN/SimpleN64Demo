@@ -34,12 +34,17 @@ GCCFLAG = -c -I$(INC) -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D_LANGUAGE_C \
 # FINAL = YES
 ifeq ($(FINAL), YES)
 	OPTIMIZER = -O2
+	DEBUG_SYMBOLS ?= NO
 	LCDEFS = -DNDEBUG -D_FINALROM -DF3DEX_GBI_2
 	N64LIB = -lgultra_rom
 else
-	OPTIMIZER = -g3
+	OPTIMIZER =
+	DEBUG_SYMBOLS ?= YES
 	LCDEFS = -DDEBUG -DF3DEX_GBI_2
 	N64LIB = -lgultra_rom
+endif
+ifeq ($(DEBUG_SYMBOLS), YES)
+	OPTIMIZER += -g3
 endif
 
 # The app name:
@@ -97,7 +102,7 @@ run: $(TARGETS)
 
 # Debug using CEN64:
 .PHONY: debug
-debug:
+debug: $(TARGETS) $(APP)
 	@cen64 -debug localhost:8080 $(PIFDATA) $(TARGETS)
 
 .PHONY: cppcheck

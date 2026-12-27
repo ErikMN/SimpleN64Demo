@@ -119,26 +119,25 @@ alias cen64mt="cen64 -multithread -noaudio $N64_TOOL_CHAIN/tools/bin"
 
 More emulators [here](https://n64.dev/#emulators).
 
-## Debugging using VSCode and GDB
+## Debugging with GDB
 
-It is possible to debug the N64 app using GDB. </br>
-This has been setup with Visual Studio Code. </br>
-
-### Prerequisites
-
-* [Visual Studio Code](https://code.visualstudio.com/)
-* [C/C++ Extension Pack](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools-extension-pack)
-* gdb-multiarch (GNU Debugger with support for multiple architectures)
-
-With cen64 setup as the N64 emulator just run:
+The build writes a `.out` ELF beside the `.n64` ROM. GDB reads symbols and source lines from the ELF,
+not the ROM. Normal builds keep debug information. To keep it in an optimized build too:
 
 ```bash
-make debug
+source init_n64_env.sh
+make -C SimpleN64Demo clean
+make -C SimpleN64Demo FINAL=YES DEBUG_SYMBOLS=YES
+gdb-multiarch SimpleN64Demo/SimpleN64Demo.out
 ```
 
-to start the GDB server on port 8080. </br>
-Then press ```F5``` in VSCode to connect to the GDB server. </br>
-If a breakpoint has been set in the code, GDB will pause the execution at that point.
+Clean before changing `FINAL` or `DEBUG_SYMBOLS` so Make recompiles the objects.
+Set `DEBUG_SYMBOLS=NO` to omit compiler debug information.
+
+For live debugging, load the ROM in [ares](https://github.com/ares-emulator/ares) with its GDB server enabled.
+Keep the server off untrusted networks. Set its port to 8080 to match the VS Code launch configuration,
+or use `target extended-remote localhost:8080` in GDB, then `break mainproc` and `continue`.
+The stock CEN64 build does not implement its advertised `-debug` option.
 
 ## ⭐ Useful links
 

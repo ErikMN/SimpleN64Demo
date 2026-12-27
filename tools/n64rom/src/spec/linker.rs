@@ -338,7 +338,11 @@ pub fn emit_wave(
     {
         return Err(block.error("entry and stack are only supported on the BOOT segment"));
     }
-    script.push_str("  _RomEnd = _rom;\n  /DISCARD/ : { *(.eh_frame .MIPS.abiflags) }\n}\n");
+    // Old SDK objects can cause modern GDB to crash on the merged ECOFF table.
+    // The mixed address-range index is invalid too. Keep DWARF source data and symbols.
+    script.push_str(
+        "  _RomEnd = _rom;\n  /DISCARD/ : { *(.eh_frame .MIPS.abiflags .mdebug .debug_aranges) }\n}\n",
+    );
     Ok(Layout {
         script,
         raw_assembly,
