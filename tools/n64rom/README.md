@@ -17,7 +17,24 @@ Then run this from the demo directory:
 n64rom build -s 9 -r demo.n64 -e demo.out spec
 ```
 
-This supports the two demos in this repo. It is not a drop-in replacement for every Nintendo SDK example.
+## Try an SDK Makefile
+
+Use a separate directory for the compatibility names so you do not overwrite existing tools.
+Run `make -C tools/n64rom install` from the repo root to update the tool in `n64chain/`.
+Initialize the toolchain, then run these commands from a copy of the SDK's `onetri` demo:
+
+```sh
+compat=$(mktemp -d)
+ln -s "$(command -v n64rom)" "$compat/mild"
+ln -s "$(command -v n64rom)" "$compat/makemask"
+PATH="$compat:$PATH" make FINAL=YES MAKEROM=mild
+```
+
+The `mild` entry point accepts the common ROM build options, including `-m` for a linker map.
+The `makemask` entry point updates the checksums in an existing big-endian ROM that uses the installed `boot.6102`.
+It does not replace the boot code. New ROMs from `n64rom` already have these checksums.
+
+This is **not** a full SDK replacement. RAW files, multiple waves, 64DD, and some legacy options are not supported.
 
 ## Inspect the build inputs
 

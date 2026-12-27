@@ -1,10 +1,11 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use super::{Block, Kind, Placement, Spec, number};
 use crate::elf::OutputSection;
 
 const STARTUP_ADDRESS: u32 = 0x8000_0400;
+const BOOT_LOAD_SIZE: usize = 1024 * 1024;
 const ROM_START: usize = crate::rom::CODE_START;
 
 pub fn emit(spec: &Spec<'_>, root: Option<&str>) -> Result<String, String> {
@@ -21,6 +22,9 @@ pub fn emit_with_startup(
     root: Option<&str>,
     startup: &str,
 ) -> Result<Layout, String> {
+    if spec.blocks.iter().any(|block| block.segment.lba.is_some()) {
+        return Err("64DD disk images are not supported (lba in spec)".into());
+    }
     let startup = object_path(startup, None)?;
     let segments = ordered_segments(spec)?;
     let (boot, rest) = segments.split_first().ok_or("wave has no segments")?;
@@ -44,9 +48,10 @@ pub fn emit_with_startup(
     let mut sections = vec![OutputSection {
         name: ".startup".into(),
         bss: false,
-        segmented: false,
+        slot: None,
     }];
     let mut used_inputs = HashSet::from([startup]);
+    let mut placed = HashMap::new();
     for (index, block) in segments.iter().enumerate() {
         let name = symbol(block.name.ok_or("segment has no name")?)?;
         let flags = block.segment.flags.unwrap_or_default();
@@ -61,17 +66,44 @@ pub fn emit_with_startup(
             ));
         }
 
-        let address = match block.segment.placement {
-            Some(Placement::Address(address)) if address % 16 == 0 => format!("0x{address:08x}"),
+        let align = block.segment.align.unwrap_or(16);
+        if align < 16 || !align.is_power_of_two() {
+            return Err(format!(
+                "{name}: alignment must be a power of two of at least 16 bytes"
+            ));
+        }
+        let (address, slot) = match block.segment.placement {
+            Some(Placement::Address(address)) if address % align == 0 => {
+                (format!("0x{address:08x}"), None)
+            }
             Some(Placement::Address(_)) => {
-                return Err(format!("{name}: address is not 16-byte aligned"));
+                return Err(format!("{name}: address is not {align}-byte aligned"));
             }
             Some(Placement::Number(number)) if !is_boot && (0..=15).contains(&number) => {
-                format!("0x{:08x}", number << 24)
+                let address = number << 24;
+                if address % align != 0 {
+                    return Err(format!(
+                        "{name}: numbered address is not {align}-byte aligned"
+                    ));
+                }
+                (format!("0x{address:08x}"), Some(number))
             }
             Some(Placement::Number(_)) => return Err(format!("{name}: invalid segment number")),
-            None if is_boot => "ALIGN(ADDR(.startup) + SIZEOF(.startup), 16)".into(),
-            None => return Err(format!("{name}: expected address or number")),
+            Some(Placement::After(target)) if !is_boot => {
+                let target = symbol(target)?;
+                let slot = placed.get(target).copied().ok_or_else(|| {
+                    format!("{name}: after {target} must refer to an earlier segment in the wave")
+                })?;
+                (format!("ALIGN(_{target}SegmentEnd, {align})"), slot)
+            }
+            Some(Placement::After(_)) => {
+                return Err("BOOT cannot be placed after another segment".into());
+            }
+            None if is_boot => (
+                format!("ALIGN(ADDR(.startup) + SIZEOF(.startup), {align})"),
+                None,
+            ),
+            None => return Err(format!("{name}: expected address, number or after")),
         };
         if block.includes.is_empty() {
             return Err(format!("{name}: no object files"));
@@ -86,20 +118,30 @@ pub fn emit_with_startup(
         }
         // IMPORTANT: The boot code is loaded with .startup. A fixed boot address must leave
         // the same gap in ROM and RAM so the code lands where ld linked it.
-        if is_boot && matches!(block.segment.placement, Some(Placement::Address(_))) {
+        if is_boot
+            && (align != 16 || matches!(block.segment.placement, Some(Placement::Address(_))))
+        {
             writeln!(script, "  _rom = _RomStart + ({address} - ADDR(.startup));").unwrap();
+        } else if !is_boot && align != 16 {
+            writeln!(script, "  _rom = ALIGN(_rom, {align});").unwrap();
         }
         write_segment(&mut script, name, &address, &inputs);
-        let segmented = matches!(block.segment.placement, Some(Placement::Number(_)));
+        if let Some(limit) = block.segment.maxsize {
+            writeln!(
+                script,
+                "  ASSERT(_{name}SegmentEnd - _{name}SegmentStart <= {limit}, \"{name} exceeds maxsize\")"
+            ).unwrap();
+        }
+        placed.insert(name, slot);
         sections.push(OutputSection {
             name: format!(".n64.{name}"),
             bss: false,
-            segmented,
+            slot,
         });
         sections.push(OutputSection {
             name: format!(".n64.{name}.bss"),
             bss: true,
-            segmented,
+            slot,
         });
     }
 
@@ -107,6 +149,12 @@ pub fn emit_with_startup(
         script,
         "\n  ASSERT(_{boot_name}SegmentStart >= ADDR(.startup) + SIZEOF(.startup), \"BOOT overlaps startup\")"
     ).unwrap();
+    // IPL3 copies the first MiB. BSS is not stored in that copy because startup clears it.
+    writeln!(
+        script,
+        "  ASSERT(_{boot_name}SegmentRomEnd <= _RomStart + {BOOT_LOAD_SIZE},\n    \"BOOT data exceeds the initial 1 MiB ROM load\")"
+    )
+    .unwrap();
     let text_start = format!("_{boot_name}SegmentTextStart");
     let text_end = format!("_{boot_name}SegmentTextEnd");
     writeln!(

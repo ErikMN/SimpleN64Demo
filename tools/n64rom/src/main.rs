@@ -8,10 +8,19 @@ use std::process::{Command, ExitCode};
 
 const STARTUP: &str = include_str!("startup.s");
 
-const USAGE: &str = "Usage: n64rom <inspect-spec|emit-linker-script> <spec> [-I <dir> ...]\n       n64rom emit-startup\n       n64rom build -r <rom> -e <elf> [-s <megabits>] <spec> [-I <dir> ...]";
+const USAGE: &str = "Usage: n64rom <inspect-spec|emit-linker-script> <spec> [-I <dir> ...]\n       n64rom emit-startup\n       n64rom build -r <rom> -e <elf> [-s <megabits>] <spec> [-I <dir> ...]\n       n64rom fix-header <rom> ...";
 
 fn main() -> ExitCode {
-    match run(std::env::args_os().skip(1).collect()) {
+    let mut args = std::env::args_os();
+    let executable = args.next().unwrap_or_default();
+    let name = std::path::Path::new(&executable).file_name();
+    let args: Vec<_> = args.collect();
+    let result = match name.and_then(OsStr::to_str) {
+        Some("mild") => rom::build(&args, true),
+        Some("makemask") => rom::fix_headers(&args),
+        _ => run(args),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("n64rom: {message}");
@@ -32,7 +41,13 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
     if let Some((command, options)) = args.split_first()
         && command == "build"
     {
-        return rom::build(options);
+        return rom::build(options, false);
+    }
+
+    if let Some((command, options)) = args.split_first()
+        && command == "fix-header"
+    {
+        return rom::fix_headers(options);
     }
 
     if args == ["emit-startup"] {
@@ -53,13 +68,16 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
     let mut cpp = spec_preprocessor();
     let mut options = options.iter();
     while let Some(option) = options.next() {
-        if option == "-I" {
+        if matches!(option.to_str(), Some("-I" | "-D" | "-U")) {
             let dir = options
                 .next()
                 .filter(|dir| !dir.is_empty() && !dir.as_encoded_bytes().starts_with(b"-"))
-                .ok_or("missing directory after -I")?;
-            cpp.arg("-I").arg(dir);
-        } else if option.as_encoded_bytes().starts_with(b"-I") {
+                .ok_or_else(|| format!("{option:?} needs a value"))?;
+            cpp.arg(option).arg(dir);
+        } else if [b"-I", b"-D", b"-U"]
+            .iter()
+            .any(|prefix| option.as_encoded_bytes().starts_with(*prefix))
+        {
             cpp.arg(option);
         } else {
             return Err(format!("unknown option: {}", option.to_string_lossy()));

@@ -58,6 +58,7 @@ fn emits_linker_script_in_wave_order() {
     assert!(script.contains("_BootBssStart = _codeSegmentBssStart;"));
     assert!(script.contains("_BootBssEnd = _codeSegmentBssEnd;"));
     assert!(script.contains("_BootStack = stack + 0x1000;"));
+    assert!(script.contains("_codeSegmentRomEnd <= _RomStart + 1048576"));
     assert!(
         script.contains("_BootEntry >= _codeSegmentTextStart && _BootEntry < _codeSegmentTextEnd")
     );
@@ -105,4 +106,34 @@ fn emit_startup_rejects_a_spec_argument() {
     let output = run("emit-startup", "link.spec", &[]);
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn emits_after_alignment_and_size_limit() {
+    let output = run("emit-linker-script", "placement.spec", &[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let script = String::from_utf8(output.stdout).unwrap();
+    assert!(script.contains(".n64.data ALIGN(_codeSegmentEnd, 64) : AT(_rom)"));
+    assert!(script.contains("_rom = ALIGN(_rom, 64);"));
+    assert!(script.contains("_dataSegmentEnd - _dataSegmentStart <= 512"));
+}
+
+#[test]
+fn accepts_single_token_names_and_paths_from_macros() {
+    let output = inspect(
+        "macro-names.spec",
+        &["-D", "OBJECT=main.o", "-DNAME=demo.out"],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let spec = String::from_utf8(output.stdout).unwrap();
+    assert!(spec.contains("include: main.o"));
+    assert!(spec.contains("wave demo.out"));
 }

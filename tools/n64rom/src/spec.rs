@@ -25,9 +25,10 @@ impl Kind {
 }
 
 #[derive(Debug)]
-enum Placement {
+enum Placement<'a> {
     Address(u32),
     Number(u32),
+    After(&'a str),
 }
 
 #[derive(Debug)]
@@ -41,7 +42,10 @@ struct Segment<'a> {
     flags: Option<&'a str>,
     entry: Option<&'a str>,
     stack: Option<&'a str>,
-    placement: Option<Placement>,
+    placement: Option<Placement<'a>>,
+    align: Option<u32>,
+    maxsize: Option<u32>,
+    lba: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -56,11 +60,11 @@ struct Block<'a> {
 impl<'a> Block<'a> {
     fn directive(&mut self, line: usize, keyword: &str, value: &'a str) -> Result<(), String> {
         match keyword {
-            "name" => set_once(&mut self.name, quoted(value)?, keyword),
+            "name" => set_once(&mut self.name, spec_string(value)?, keyword),
             "include" => {
                 self.includes.push(Include {
                     line,
-                    name: quoted(value)?,
+                    name: spec_string(value)?,
                 });
                 Ok(())
             }
@@ -71,13 +75,27 @@ impl<'a> Block<'a> {
             "address" => set_once(
                 &mut self.segment.placement,
                 Placement::Address(number(value)?),
-                "address or number",
+                "address, number or after",
             ),
             "number" => set_once(
                 &mut self.segment.placement,
                 Placement::Number(number(value)?),
-                "address or number",
+                "address, number or after",
             ),
+            "after" => set_once(
+                &mut self.segment.placement,
+                Placement::After(spec_string(value)?),
+                "address, number or after",
+            ),
+            "align" => set_once(&mut self.segment.align, number(value)?, keyword),
+            "lba" => set_once(&mut self.segment.lba, number(value)?, keyword),
+            "maxsize" => {
+                let value = number(value)?;
+                if value == 0 {
+                    return Err("maxsize must be positive".into());
+                }
+                set_once(&mut self.segment.maxsize, value, keyword)
+            }
             _ => Err(format!("unsupported segment directive: {keyword}")),
         }
     }
@@ -106,6 +124,17 @@ fn quoted(value: &str) -> Result<&str, String> {
         .ok_or_else(|| "expected one nonempty quoted string".into())
 }
 
+fn spec_string(value: &str) -> Result<&str, String> {
+    if value.starts_with('"') {
+        return quoted(value);
+    }
+    // Some SDK Makefiles pass names and object paths as unquoted preprocessor macros.
+    if value.is_empty() || value.contains(|c: char| c.is_whitespace() || c == '"') {
+        return Err("expected a name or path, quoted if it contains spaces".into());
+    }
+    Ok(value)
+}
+
 fn number(value: &str) -> Result<u32, String> {
     let parsed = match value
         .strip_prefix("0x")
@@ -126,12 +155,11 @@ pub fn parse(source: &str) -> Result<Spec<'_>, String> {
     let mut blocks: Vec<Block<'_>> = Vec::new();
     let mut current: Option<Block<'_>> = None;
 
-    for (index, line) in source.lines().enumerate() {
-        let line_number = index + 1;
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
+    for (line_number, line) in source.lines().enumerate().flat_map(|(index, line)| {
+        statements(line)
+            .into_iter()
+            .map(move |line| (index + 1, line))
+    }) {
         let (keyword, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let value = value.trim_start();
         let error = |message| at(line_number, message);
@@ -203,6 +231,49 @@ pub fn parse(source: &str) -> Result<Spec<'_>, String> {
     Ok(Spec { blocks })
 }
 
+fn statements(line: &str) -> Vec<&str> {
+    // DOS headers can contribute a Ctrl+Z marker to the preprocessed spec.
+    let line = line.trim().trim_matches('\u{1a}').trim();
+    if line.is_empty() {
+        return Vec::new();
+    }
+    // Specs may put several statements on one line. The first value after a
+    // directive is not a new directive, even if it is an unquoted name like "include".
+    let mut statements = Vec::new();
+    let mut quoted = false;
+    let mut at_word_start = true;
+    let mut needs_value = false;
+    let mut start = 0;
+    for (index, c) in line.char_indices() {
+        if at_word_start && !quoted && !c.is_whitespace() {
+            if needs_value {
+                needs_value = false;
+            } else {
+                let keyword = line[index..].split_whitespace().next().unwrap();
+                let takes_value = match keyword {
+                    "beginseg" | "beginwave" | "endseg" | "endwave" => Some(false),
+                    "name" | "flags" | "include" | "address" | "number" | "after" | "align"
+                    | "maxsize" | "lba" | "entry" | "stack" => Some(true),
+                    _ => None,
+                };
+                if let Some(takes_value) = takes_value {
+                    if index != 0 {
+                        statements.push(line[start..index].trim_end());
+                        start = index;
+                    }
+                    needs_value = takes_value;
+                }
+            }
+        }
+        if c == '"' {
+            quoted = !quoted;
+        }
+        at_word_start = c.is_whitespace();
+    }
+    statements.push(&line[start..]);
+    statements
+}
+
 fn at(line: usize, message: String) -> String {
     format!("preprocessed line {line}: {message}")
 }
@@ -226,7 +297,17 @@ impl fmt::Display for Spec<'_> {
                 match placement {
                     Placement::Address(address) => writeln!(out, "  address: 0x{address:08x}")?,
                     Placement::Number(number) => writeln!(out, "  number: {number}")?,
+                    Placement::After(name) => writeln!(out, "  after: {name}")?,
                 }
+            }
+            if let Some(align) = block.segment.align {
+                writeln!(out, "  align: {align}")?;
+            }
+            if let Some(lba) = block.segment.lba {
+                writeln!(out, "  lba: {lba}")?;
+            }
+            if let Some(maxsize) = block.segment.maxsize {
+                writeln!(out, "  maxsize: {maxsize}")?;
             }
             if let Some(entry) = block.segment.entry {
                 writeln!(out, "  entry: {entry}")?;
@@ -247,6 +328,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_disk_metadata_and_dos_eof_for_inspection() {
+        let spec = parse("beginseg\nname \"disk\"\nlba 50\nendseg\n\u{1a}\n").unwrap();
+        assert_eq!(spec.to_string(), "segment disk\n  lba: 50\n");
+    }
+
+    #[test]
+    fn reads_compact_blocks_and_preserves_quoted_paths() {
+        let spec = parse(
+            "beginseg name \"raw\" flags RAW include \"my include path.bin\" endseg\n\u{1a}\n\n\u{1a}\nbeginwave\nname demo\ninclude raw include raw\nendwave",
+        )
+        .unwrap();
+        assert_eq!(
+            spec.to_string(),
+            "segment raw\n  flags: RAW\n  include: my include path.bin\n\nwave demo\n  include: raw\n  include: raw\n"
+        );
+    }
+
+    #[test]
+    fn reads_mixed_lines_and_unquoted_names_that_match_keywords() {
+        let spec =
+            parse("beginseg name include endseg\nbeginwave\nname demo include include\nendwave")
+                .unwrap();
+        assert_eq!(
+            spec.to_string(),
+            "segment include\n\nwave demo\n  include: include\n"
+        );
+    }
+
+    #[test]
     fn rejects_unknown_directive() {
         let error = parse("beginseg\nname \"main\"\nunknown 1\nendseg").unwrap_err();
         assert_eq!(
@@ -259,7 +369,10 @@ mod tests {
     fn rejects_conflicting_placement() {
         let error =
             parse("beginseg\nname \"main\"\nnumber 1\naddress 0x80000000\nendseg").unwrap_err();
-        assert_eq!(error, "preprocessed line 4: duplicate address or number");
+        assert_eq!(
+            error,
+            "preprocessed line 4: duplicate address, number or after"
+        );
     }
 
     #[test]

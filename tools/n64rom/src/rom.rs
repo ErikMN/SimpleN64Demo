@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,11 +10,18 @@ const IPL3_START: usize = 0x40;
 const CHECKSUM_END: usize = CODE_START + 0x100000;
 const MAX_SIZE: usize = 64 * 1024 * 1024;
 
-pub fn build(args: &[std::ffi::OsString]) -> Result<(), String> {
+pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
+    if legacy && (args == ["--help"] || args.is_empty()) {
+        println!(
+            "Usage: mild [-D name[=value]] [-I dir] [-U name] [-m] [-s megabits] [-r rom] [-e elf] spec"
+        );
+        return Ok(());
+    }
     let mut args = args.iter();
     let mut cpp = crate::spec_preprocessor();
     let (mut spec_file, mut rom_file, mut elf_file) = (None, None, None);
     let mut minimum = 0;
+    let mut print_map = false;
     while let Some(arg) = args.next() {
         let next = |args: &mut std::slice::Iter<'_, std::ffi::OsString>| {
             args.next()
@@ -32,10 +40,14 @@ pub fn build(args: &[std::ffi::OsString]) -> Result<(), String> {
                     .filter(|&v| v <= MAX_SIZE)
                     .ok_or("invalid ROM size in megabits")?;
             }
-            Some("-I") => {
-                cpp.arg("-I").arg(next(&mut args)?);
+            Some("-I" | "-D" | "-U") => {
+                cpp.arg(arg).arg(next(&mut args)?);
             }
-            _ if arg.as_encoded_bytes().starts_with(b"-I") => {
+            Some("-m") => print_map = true,
+            _ if [b"-I", b"-D", b"-U"]
+                .iter()
+                .any(|prefix| arg.as_encoded_bytes().starts_with(*prefix)) =>
+            {
                 cpp.arg(arg);
             }
             _ if arg.as_encoded_bytes().starts_with(b"-") => {
@@ -47,8 +59,16 @@ pub fn build(args: &[std::ffi::OsString]) -> Result<(), String> {
     }
 
     let spec_file = spec_file.ok_or("build needs a spec file")?;
-    let rom_file = output::destination(&rom_file.ok_or("build needs -r <rom>")?)?;
-    let elf_file = output::destination(&elf_file.ok_or("build needs -e <elf>")?)?;
+    let rom_file = output::destination(
+        &rom_file
+            .or_else(|| legacy.then(|| "rom".into()))
+            .ok_or("build needs -r <rom>")?,
+    )?;
+    let elf_file = output::destination(
+        &elf_file
+            .or_else(|| legacy.then(|| "rom.out".into()))
+            .ok_or("build needs -e <elf>")?,
+    )?;
     if rom_file == elf_file {
         return Err("ROM and ELF paths must be different".into());
     }
@@ -71,7 +91,11 @@ pub fn build(args: &[std::ffi::OsString]) -> Result<(), String> {
         .arg("-o")
         .arg(&startup)
         .arg(&asm))?;
-    run(Command::new("mips64-elf-ld")
+    let mut linker = Command::new("mips64-elf-ld");
+    if print_map {
+        linker.arg("-M");
+    }
+    run(linker
         .args(["--fatal-warnings", "-G", "0", "-T"])
         .arg(&script)
         .arg("-o")
@@ -88,6 +112,50 @@ pub fn build(args: &[std::ffi::OsString]) -> Result<(), String> {
     let payload = read_limited(&payload, MAX_SIZE - CODE_START)?;
     let rom = image(&ipl3, &payload, minimum)?;
     output::pair(&elf_file, &elf_bytes, &rom_file, &rom)
+}
+
+pub fn fix_headers(args: &[OsString]) -> Result<(), String> {
+    if args == ["--help"] {
+        println!("Usage: makemask <rom> ...");
+        return Ok(());
+    }
+    if args.is_empty()
+        || args
+            .iter()
+            .any(|arg| arg.as_encoded_bytes().starts_with(b"-"))
+    {
+        return Err("expected one or more ROM file paths".into());
+    }
+    let boot = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
+    for arg in args {
+        let path = output::destination(Path::new(arg))?;
+        let mut rom = read_limited(&path, MAX_SIZE)?;
+        if rom.len() < CHECKSUM_END || !rom.starts_with(&[0x80, 0x37, 0x12, 0x40]) {
+            return Err(format!(
+                "{}: expected a big-endian N64 ROM of at least {CHECKSUM_END} bytes",
+                path.display()
+            ));
+        }
+        // Do not replace the boot code or guess the checksum for a different boot image.
+        if rom[IPL3_START..CODE_START] != boot {
+            return Err(format!(
+                "{}: ROM does not use the installed boot.6102",
+                path.display()
+            ));
+        }
+        if update_checksum(&mut rom) {
+            let permissions = fs::metadata(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?
+                .permissions();
+            let scratch = Scratch::create_in(path.parent().ok_or("ROM needs a parent directory")?)?;
+            let staged = scratch.0.join("rom");
+            write(&staged, &rom)?;
+            fs::set_permissions(&staged, permissions)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            fs::rename(staged, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
 }
 
 fn boot_path() -> Result<PathBuf, String> {
@@ -164,10 +232,18 @@ fn image(ipl3: &[u8], payload: &[u8], minimum: usize) -> Result<Vec<u8>, String>
     ]);
     rom[IPL3_START..CODE_START].copy_from_slice(ipl3);
     rom[CODE_START..CODE_START + payload.len()].copy_from_slice(payload);
-    let (first, second) = checksum_6102(&rom[CODE_START..CHECKSUM_END]);
-    rom[0x10..0x14].copy_from_slice(&first.to_be_bytes());
-    rom[0x14..0x18].copy_from_slice(&second.to_be_bytes());
+    update_checksum(&mut rom);
     Ok(rom)
+}
+
+fn update_checksum(rom: &mut [u8]) -> bool {
+    let (first, second) = checksum_6102(&rom[CODE_START..CHECKSUM_END]);
+    let first = first.to_be_bytes();
+    let second = second.to_be_bytes();
+    let changed = rom[0x10..0x14] != first || rom[0x14..0x18] != second;
+    rom[0x10..0x14].copy_from_slice(&first);
+    rom[0x14..0x18].copy_from_slice(&second);
+    changed
 }
 
 // The 6102 checksum covers the first 1 MiB after the boot data, including any padding.
@@ -209,6 +285,17 @@ mod tests {
             checksum_6102(&vec![0; 0x100000]),
             (0xf8ca_4ddc, 0x303a_4ddc)
         );
+    }
+
+    #[test]
+    fn repairing_header_updates_only_the_checksum_words() {
+        let boot = [0x55; CODE_START - IPL3_START];
+        let original = image(&boot, &[1, 2, 3, 4], 0).unwrap();
+        let mut damaged = original.clone();
+        damaged[0x10..0x18].fill(0);
+        assert!(update_checksum(&mut damaged));
+        assert_eq!(damaged, original);
+        assert!(!update_checksum(&mut damaged));
     }
 
     #[test]

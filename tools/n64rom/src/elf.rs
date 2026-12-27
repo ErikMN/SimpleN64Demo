@@ -9,7 +9,7 @@ const MAX_RDRAM: u32 = 8 * 1024 * 1024;
 pub struct OutputSection {
     pub name: String,
     pub bss: bool,
-    pub segmented: bool,
+    pub slot: Option<u32>,
 }
 
 pub fn validate(elf: &[u8], expected: &[OutputSection]) -> Result<(), String> {
@@ -32,7 +32,7 @@ pub fn validate(elf: &[u8], expected: &[OutputSection]) -> Result<(), String> {
         field32(names, 20)? as usize,
     )?;
 
-    let mut ranges: Vec<(bool, &str, Range<u32>)> = Vec::new();
+    let mut ranges: Vec<(&str, Range<u32>)> = Vec::new();
     for header in headers.chunks_exact(entry_size) {
         let flags = field32(header, 8)?;
         let size = field32(header, 20)?;
@@ -63,26 +63,31 @@ pub fn validate(elf: &[u8], expected: &[OutputSection]) -> Result<(), String> {
         }
 
         let address = field32(header, 12)?;
-        let range = memory_range(address, size, section.segmented)
+        let range = memory_range(address, size, section.slot)
             .ok_or_else(|| format!("{name}: unsupported address range at {address:#010x}"))?;
-        for (segmented, other, used) in &ranges {
-            if *segmented == section.segmented && range.start < used.end && used.start < range.end {
+        // NOTE: A numbered segment is an RSP slot, not a physical RAM address.
+        // A demo can load different ROM assets into that slot at different times.
+        if section.slot.is_some() {
+            continue;
+        }
+        for (other, used) in &ranges {
+            if range.start < used.end && used.start < range.end {
                 return Err(format!(
                     "memory overlap: {name} and {other} at {:#010x}",
                     range.start.max(used.start)
                 ));
             }
         }
-        ranges.push((section.segmented, name, range));
+        ranges.push((name, range));
     }
     Ok(())
 }
 
-fn memory_range(start: u32, size: u32, segmented: bool) -> Option<Range<u32>> {
+fn memory_range(start: u32, size: u32, slot: Option<u32>) -> Option<Range<u32>> {
     let end = start.checked_add(size)?;
-    if segmented {
-        // Numbered RSP segments use a separate address space. A range must stay in one slot.
-        return (start < 0x1000_0000 && (start >> 24) == ((end - 1) >> 24)).then_some(start..end);
+    if let Some(slot) = slot {
+        // A numbered segment, including one placed with after, must stay in its assigned slot.
+        return (start >> 24 == slot && (end - 1) >> 24 == slot).then_some(start..end);
     }
 
     // IMPORTANT: KSEG0 and KSEG1 are cached and uncached views of the same memory.
@@ -165,12 +170,12 @@ mod tests {
             OutputSection {
                 name: ".n64.main".into(),
                 bss: false,
-                segmented: false,
+                slot: None,
             },
             OutputSection {
                 name: ".n64.other.bss".into(),
                 bss: true,
-                segmented: false,
+                slot: None,
             },
         ]
     }
@@ -193,16 +198,36 @@ mod tests {
     }
 
     #[test]
+    fn permits_separate_assets_to_share_a_numbered_slot() {
+        let address: u32 = 0x0300_0000;
+        let mut bytes = fixture(address);
+        let main_address = 52 + 2 * SECTION_HEADER_SIZE + 12;
+        bytes[main_address..main_address + 4].copy_from_slice(&address.to_be_bytes());
+        let mut layout = demo_layout();
+        layout.iter_mut().for_each(|section| section.slot = Some(3));
+        assert!(validate(&bytes, &layout).is_ok());
+    }
+
+    #[test]
     fn cached_and_uncached_addresses_map_to_the_same_ram() {
         assert_eq!(
-            memory_range(0x8000_0440, 64, false),
-            memory_range(0xa000_0440, 64, false)
+            memory_range(0x8000_0440, 64, None),
+            memory_range(0xa000_0440, 64, None)
         );
     }
 
     #[test]
     fn refuses_ranges_that_cross_an_address_space_boundary() {
-        assert!(memory_range(0x01ff_fffc, 8, true).is_none());
+        assert!(memory_range(0x01ff_fffc, 8, Some(1)).is_none());
+    }
+
+    #[test]
+    fn refuses_entire_range_in_the_wrong_rsp_slot() {
+        assert!(memory_range(0x0400_0000, 16, Some(3)).is_none());
+        assert_eq!(
+            memory_range(0x0300_0000, 16, Some(3)),
+            Some(0x0300_0000..0x0300_0010),
+        );
     }
 
     #[test]
@@ -210,11 +235,11 @@ mod tests {
         for base in [0x8000_0000, 0xa000_0000] {
             let last_word = base + MAX_RDRAM - 4;
             assert_eq!(
-                memory_range(last_word, 4, false),
+                memory_range(last_word, 4, None),
                 Some(MAX_RDRAM - 4..MAX_RDRAM)
             );
-            assert!(memory_range(last_word, 8, false).is_none());
-            assert!(memory_range(base + MAX_RDRAM, 4, false).is_none());
+            assert!(memory_range(last_word, 8, None).is_none());
+            assert!(memory_range(base + MAX_RDRAM, 4, None).is_none());
         }
     }
 }
