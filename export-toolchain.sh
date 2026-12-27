@@ -25,13 +25,11 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
-# Reuse existing toolchain if already built:
+# Refresh n64rom from this checkout without rebuilding the compiler or SDK.
 if [ -f "${OUT_DIR}/.toolchain_built" ]; then
-  echo "${FMT_YELLOW}*** Existing toolchain detected, reusing it${FMT_RESET}"
-  if [ ! -x "$OUT_DIR/tools/bin/n64rom" ] || [ ! -f "$OUT_DIR/tools/bin/boot.6102" ]; then
-    docker build --target n64rom-export \
-      --output type=local,dest="${SCRIPT_DIR}" "${SCRIPT_DIR}"
-  fi
+  echo "${FMT_YELLOW}*** Existing toolchain detected, refreshing n64rom${FMT_RESET}"
+  docker build --target n64rom-export \
+    --output type=local,dest="${SCRIPT_DIR}" "${SCRIPT_DIR}"
   exit 0
 fi
 
