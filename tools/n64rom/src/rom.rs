@@ -118,7 +118,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
 
     let ipl3 = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
     let payload = read_limited(&payload, MAX_SIZE - CODE_START)?;
-    let rom = image(&ipl3, &payload, minimum)?;
+    let rom = image(&ipl3, &payload, minimum, elf::entry_address(&elf_bytes)?)?;
     output::pair(&elf_file, &elf_bytes, &rom_file, &rom)
 }
 
@@ -230,7 +230,7 @@ impl Drop for Scratch {
     }
 }
 
-fn image(ipl3: &[u8], payload: &[u8], minimum: usize) -> Result<Vec<u8>, String> {
+fn image(ipl3: &[u8], payload: &[u8], minimum: usize, entry: u32) -> Result<Vec<u8>, String> {
     if ipl3.len() != CODE_START - IPL3_START {
         return Err("boot.6102 must be exactly 4032 bytes".into());
     }
@@ -243,10 +243,11 @@ fn image(ipl3: &[u8], payload: &[u8], minimum: usize) -> Result<Vec<u8>, String>
         .max(CHECKSUM_END)
         .next_multiple_of(4);
     let mut rom = vec![0; size];
-    // NOTE: Keep the old demos' header defaults. The initial CPU address must match .startup in the linker script.
+    // The ROM header tells IPL3 where to load and start the linked startup code.
     rom[..16].copy_from_slice(&[
-        0x80, 0x37, 0x12, 0x40, 0, 0, 0, 0x0f, 0x80, 0, 4, 0, 0, 0, 0x14, 0x4c,
+        0x80, 0x37, 0x12, 0x40, 0, 0, 0, 0x0f, 0, 0, 0, 0, 0, 0, 0x14, 0x4c,
     ]);
+    rom[8..12].copy_from_slice(&entry.to_be_bytes());
     rom[IPL3_START..CODE_START].copy_from_slice(ipl3);
     rom[CODE_START..CODE_START + payload.len()].copy_from_slice(payload);
     update_checksum(&mut rom);
@@ -289,8 +290,9 @@ mod tests {
     #[test]
     fn places_boot_and_payload_and_pads_to_requested_size() {
         let boot = [0x55; CODE_START - IPL3_START];
-        let image = image(&boot, &[1, 2, 3, 4], 1_125_000).unwrap();
+        let image = image(&boot, &[1, 2, 3, 4], 1_125_000, 0x801f_ffc0).unwrap();
         assert_eq!(image.len(), 1_125_000);
+        assert_eq!(&image[8..12], &0x801f_ffc0_u32.to_be_bytes());
         assert_eq!(&image[IPL3_START..CODE_START], &boot);
         assert_eq!(&image[CODE_START..CODE_START + 4], &[1, 2, 3, 4]);
         assert!(image[CODE_START + 4..].iter().all(|&b| b == 0));
@@ -307,7 +309,7 @@ mod tests {
     #[test]
     fn repairing_header_updates_only_the_checksum_words() {
         let boot = [0x55; CODE_START - IPL3_START];
-        let original = image(&boot, &[1, 2, 3, 4], 0).unwrap();
+        let original = image(&boot, &[1, 2, 3, 4], 0, 0x8000_0400).unwrap();
         let mut damaged = original.clone();
         damaged[0x10..0x18].fill(0);
         assert!(update_checksum(&mut damaged));
@@ -317,6 +319,6 @@ mod tests {
 
     #[test]
     fn rejects_wrong_size_boot_data() {
-        assert!(image(&[0; 16], &[1], 0).is_err());
+        assert!(image(&[0; 16], &[1], 0, 0x8000_0400).is_err());
     }
 }

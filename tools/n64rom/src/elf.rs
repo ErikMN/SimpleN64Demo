@@ -12,6 +12,10 @@ pub struct OutputSection {
     pub slot: Option<u32>,
 }
 
+pub fn entry_address(elf: &[u8]) -> Result<u32, String> {
+    field32(elf, 24)
+}
+
 pub fn validate(elf: &[u8], expected: &[OutputSection]) -> Result<(), String> {
     let bad_header = "invalid ELF32 MIPS section table";
     if elf.get(..7) != Some(b"\x7fELF\x01\x02\x01") || field16(elf, 18)? != 8 {

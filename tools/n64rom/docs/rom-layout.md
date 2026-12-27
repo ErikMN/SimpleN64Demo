@@ -2,9 +2,10 @@
 
 Read this when changing the linker script, startup code, or ROM writer.
 
-- The ROM contains the 6102 boot code first. Our startup code follows it at offset `0x1000`
-  and starts at RAM address `0x80000400`. If a spec gives the BOOT segment a fixed address,
-  keep the gap between startup and BOOT the same in ROM and RAM.
+- The 6102 boot code is followed by our startup code at ROM offset `0x1000`.
+  It normally loads at `0x80000400`. For a BOOT address beyond the default 1 MiB load window,
+  startup sits just before BOOT in RAM. The ROM header uses the startup address from the linked ELF.
+  The initialized BOOT data still has to fit in the initial copy.
 - A segment's RAM address is not generally its ROM offset. The plain demo uses
   `_staticSegmentRomStart` to copy data from the cartridge and `_codeSegmentEnd` to find room for it in RAM.
 - RAW segments contain bytes copied from files in the spec. They have ROM offsets, not RAM addresses.

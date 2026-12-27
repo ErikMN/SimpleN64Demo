@@ -119,3 +119,49 @@ fn packs_raw_files_in_wave_order_without_allocating_ram() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("asset exceeds maxsize"));
     assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
 }
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn puts_a_distant_boot_segment_in_the_initial_rom_copy() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write(
+        "spec",
+        r#"
+beginseg name "boot" flags BOOT OBJECT address 0x80200000 entry boot stack 0x80280000 include "boot.o" endseg
+beginwave name "demo" include "boot" endwave
+"#,
+    );
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let build = ["build", "-r", "demo.n64", "-e", "demo.elf", "spec"];
+
+    dir.write("boot.s", ".text\n.globl boot\nboot:\n .word 0x24020042\n");
+    stdout(dir.run(
+        "mips64-elf-as",
+        &["-EB", "-march=vr4300", "-mabi=32", "-o", "boot.o", "boot.s"],
+    ));
+    stdout(dir.run(tool, &build));
+    let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+    let elf = fs::read(dir.0.join("demo.elf")).unwrap();
+    let entry = u32::from_be_bytes(rom[8..12].try_into().unwrap());
+    assert_eq!(entry, 0x801f_ffc0);
+    assert_eq!(rom[8..12], elf[24..28]);
+    let offset = 0x1000 + (0x8020_0000 - entry) as usize;
+    assert_eq!(&rom[offset..offset + 4], &[0x24, 0x02, 0x00, 0x42]);
+
+    dir.write(
+        "boot.s",
+        ".text\n.globl boot\nboot:\n nop\n .space 0x100000\n",
+    );
+    stdout(dir.run(
+        "mips64-elf-as",
+        &["-EB", "-march=vr4300", "-mabi=32", "-o", "boot.o", "boot.s"],
+    ));
+    let result = dir.run(tool, &build);
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("BOOT data exceeds the initial 1 MiB ROM load")
+    );
+    assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
+}

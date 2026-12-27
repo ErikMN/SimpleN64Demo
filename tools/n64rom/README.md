@@ -78,10 +78,10 @@ Run `make -C tools/n64rom clippy` to lint the code and tests.
 The tests use the host `cpp` and do not need the SDK.
 Use `install` after changing the tool to update an existing host export.
 
-With the MIPS tools on your PATH, you can also run the ROM layout test without the SDK:
+With the MIPS tools on your PATH, you can also run the ROM layout tests without the SDK:
 
 ```sh
-cargo test --manifest-path tools/n64rom/Cargo.toml --test raw_rom -- --ignored
+cargo test --manifest-path tools/n64rom/Cargo.toml --test rom_layout -- --ignored
 ```
 
 ### Test SDK compatibility

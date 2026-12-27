@@ -6,7 +6,8 @@ use super::{Block, Kind, Placement, Spec, number};
 use crate::elf::OutputSection;
 
 const STARTUP_ADDRESS: u32 = 0x8000_0400;
-const BOOT_LOAD_SIZE: usize = 1024 * 1024;
+const BOOT_LOAD_SIZE: u32 = 1024 * 1024;
+const STARTUP_SPACE: u32 = 64;
 const ROM_START: usize = crate::rom::CODE_START;
 
 pub fn emit(spec: &Spec<'_>, root: Option<&str>) -> Result<Layout, String> {
@@ -66,6 +67,14 @@ pub fn emit_with_startup(
     let boot_name = symbol(boot.name.ok_or("BOOT segment has no name")?)?;
     let entry = symbol(boot.segment.entry.ok_or("BOOT segment needs an entry")?)?;
     let stack = stack_expression(boot.segment.stack.ok_or("BOOT segment needs a stack")?)?;
+    // IPL3 starts the copy at the ROM header's entry address. Keep the existing
+    // layout for nearby BOOT addresses and put startup just before a distant BOOT.
+    let startup_address = match boot.segment.placement {
+        Some(Placement::Address(address)) if address >= STARTUP_ADDRESS + BOOT_LOAD_SIZE => {
+            address - STARTUP_SPACE
+        }
+        _ => STARTUP_ADDRESS,
+    };
 
     let mut script = format!(
         "ENTRY(_start)\n\nSECTIONS\n{{\n\
@@ -73,7 +82,7 @@ pub fn emit_with_startup(
          {i}_BootBssStart = _{boot_name}SegmentBssStart;\n\
          {i}_BootBssEnd = _{boot_name}SegmentBssEnd;\n\
          {i}_RomStart = 0x{ROM_START:x};\n\n\
-         {i}.startup 0x{STARTUP_ADDRESS:08x} : AT(_RomStart)\n\
+         {i}.startup 0x{startup_address:08x} : AT(_RomStart)\n\
          {i}{{\n{i}{i}\"{startup}\"(.text .text.*)\n{i}}}\n\
          {i}ASSERT(_start == ADDR(.startup), \"_start must begin startup.o's text\")\n\
          {i}_rom = ALIGN(_RomStart + SIZEOF(.startup), 16);\n",
