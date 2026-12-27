@@ -24,14 +24,22 @@ DOCKER_CMD := docker run --rm -it \
 # Print help:
 .PHONY: help
 help:
-	@echo "Available targets:"
-	@echo "  dockersetup    : Setup n64chain using Docker"
-	@echo "  dockerbuild    : Build the N64 apps using Docker"
-	@echo "  dockerrun      : Log in to the Docker image"
-	@echo "  dockerlist     : List Docker image"
-	@echo "  deps           : [OPTIONAL] Install Linux host dependencies for Debian/Ubuntu/Fedora"
-	@echo "  manual         : Open the online N64 manual"
-	@echo "  clean          : Clean build artifacts"
+	@echo "Build inside Docker:"
+	@echo "  Run 'make docker-build-image' first, then 'make docker-build-demo'. No export-toolchain needed."
+	@echo "  docker-build-image : Build or refresh the runnable Docker image"
+	@echo "  docker-build-demo  : Build and run the demo as configured in build.sh"
+	@echo "  docker-shell       : Open a shell in a new container"
+	@echo
+	@echo "Build on the Linux host:"
+	@echo "  Run 'make export-toolchain' first, then 'make build-demo'. No docker-build-image needed."
+	@echo "  export-toolchain   : Export the toolchain to n64chain/ for host builds"
+	@echo "  build-demo         : Build and run the demo on the host as configured in build.sh"
+	@echo
+	@echo "Other targets:"
+	@echo "  docker-list        : List Docker image"
+	@echo "  deps               : [OPTIONAL] Install Linux host dependencies for Debian/Ubuntu/Fedora"
+	@echo "  manual             : Open the online N64 manual"
+	@echo "  clean              : Clean build artifacts"
 
 # Check that Docker is installed:
 .PHONY: checkdocker
@@ -41,24 +49,34 @@ ifndef DOCKER
 endif
 
 # Setup n64chain using Docker:
-.PHONY: dockersetup
-dockersetup: checkdocker
-	@./dockersetup.sh
+.PHONY: export-toolchain
+export-toolchain: checkdocker
+	@./export-toolchain.sh
+
+# Build the runnable Docker image without exporting n64chain:
+.PHONY: docker-build-image
+docker-build-image: checkdocker
+	@$(DOCKER) buildx build --target builder --load -t $(DOCKER_IMG) .
 
 # Build the N64 apps using Docker:
-.PHONY: dockerbuild
-dockerbuild: checkdocker
+.PHONY: docker-build-demo
+docker-build-demo: checkdocker
 	@$(DOCKER_CMD) $(DOCKER_IMG) ./build.sh
 
-# Log in to the Docker image:
-.PHONY: dockerrun
-dockerrun: checkdocker
+# Open a shell in a new container:
+.PHONY: docker-shell
+docker-shell: checkdocker
 	@$(DOCKER_CMD) $(DOCKER_IMG)
 
 # List Docker image:
-.PHONY: dockerlist
-dockerlist: checkdocker
+.PHONY: docker-list
+docker-list: checkdocker
 	@docker image list $(DOCKER_IMG)
+
+# Build and run the demo on the host:
+.PHONY: build-demo
+build-demo:
+	@./build.sh
 
 # [OPTIONAL] Install host dependencies:
 .PHONY: deps

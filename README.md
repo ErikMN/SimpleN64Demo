@@ -17,32 +17,44 @@ Includes a script for automatically setting up the N64 SDK on modern Linux distr
 
 ## 🔨 Setup toolchain and SDK
 
-### Building using [Docker](https://docs.docker.com/get-docker/)
+### Build inside [Docker](https://docs.docker.com/get-docker/)
 
-This will build the n64chain in Docker without the need to install any host dependencies. \
-**This is the recommended way to setup the toolchain.**
-
-Run:
+From the repo root, build the Docker image once, then build and run the demo:
 
 ```bash
-make dockersetup
+make docker-build-image
+make docker-build-demo
 ```
 
-Then optionally run:
+After changing the demo, rerun `make docker-build-demo`. Rebuild the image only if the
+Dockerfile or a file it copies has changed. You do not need `make export-toolchain`.
+
+Choose the demo and emulator in `build.sh`. The default demo writes
+`SimpleN64Demo/SimpleN64Demo.n64`.
+
+If the emulator cannot open a window in Docker, open the ROM in an emulator on the host.
+
+To open a shell in a new container, run `make docker-shell`.
+
+### Build directly on Linux with a toolchain exported from Docker
+
+`make export-toolchain` uses Docker to prepare the toolchain and export it to `n64chain/`.
+
+From the repo root:
 
 ```bash
-make dockerbuild
+make export-toolchain
+make build-demo
 ```
 
-To build the N64 apps (the Docker image takes about 3GB of disk space).
-
-Otherwise if on Linux just run:
+Once `n64chain/` is in place, just run `make build-demo`. It uses the demo and emulator selected in `build.sh`.
+You do not need `make docker-build-image` for host builds.
+To run Make directly, run these from the repo root in the same terminal:
 
 ```bash
 source init_n64_env.sh
+make -C SimpleN64Demo run
 ```
-
-to initialize the environment to enable direct builds on host PC.
 
 ### [OPTIONAL] Building toolchain natively on host
 
@@ -72,17 +84,15 @@ source init_n64_env.sh
 
 ## Problems
 
-If you get an error message when building stating something like:
+If the assembler cannot find `libopcodes-2.34.so`, load the toolchain environment before building.
+From the repo root, run:
 
 ```bash
-../mips64-elf/bin/as: error while loading shared libraries: libopcodes-2.34.so: cannot open shared object file: No such file or directory
+source init_n64_env.sh
 ```
 
-You will need to set LD_LIBRARY_PATH to point to the lib directory of the toolchain:
-
-```bash
-export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$N64_TOOLCHAIN/tools/x86_64-pc-linux-gnu/mips64-elf/lib/
-```
+Then run your build in the same terminal. `make build-demo` loads this environment for you.
+If the error persists, check that `libopcodes-2.34.so` is present in `n64chain/`.
 
 ## Emulators
 

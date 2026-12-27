@@ -9,7 +9,7 @@
 # https://github.com/gopher64/gopher64
 #
 # NOTE: It is recommended to run this script inside a Docker container to avoid
-# issues with modern host tools. Please see dockersetup.sh for more details.
+# issues with modern host tools. Please see export-toolchain.sh for more details.
 #
 set -eu
 
