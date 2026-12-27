@@ -12,18 +12,48 @@ The plain and NuSystem demos use `n64rom` automatically. From the repo root, run
 to install it for host builds, or `make docker-build-image` for Docker builds.
 Then use the normal [demo build commands](../../README.md).
 
-To call it directly, initialize the toolchain and compile the object files first.
-Then run this from the demo directory:
+To call it directly on Linux, first load the exported toolchain from the repo root:
 
 ```sh
-n64rom build -s 9 -r demo.n64 -e demo.out spec
+source ./init_n64_env.sh
 ```
+
+In the same terminal, go to the directory with your spec and compiled object files, then run:
+
+```sh
+n64rom build -r demo.n64 -e demo.out spec
+```
+
+Run `demo.n64` in an emulator or on your N64. Open `demo.out` in GDB to debug the program.
+
+## What goes in a spec?
+
+This spec puts `boot.o` in a segment named `boot`.
+When the ROM boots, the startup code sets up the stack and then jumps to the `boot` function or label in that object.
+The wave lists which segments to link together. This one includes only the BOOT segment.
+
+```c
+beginseg
+    name "boot"
+    flags BOOT OBJECT
+    include "boot.o"
+    entry boot         // Start the program here after startup.
+    stack 0x80020000    /* Initial stack pointer in RAM. */
+endseg
+
+beginwave
+    name "demo"
+    include "boot"
+endwave
+```
+
+Save it as `spec` beside `boot.o` to use it with the build command above.
 
 ## Try an SDK Makefile
 
 Use a separate directory for the compatibility names so you do not overwrite existing tools.
-Run `make -C tools/n64rom install` from the repo root to update the tool in `n64chain/`.
-Initialize the toolchain, then run these commands from a copy of the SDK's `onetri` demo:
+Load the toolchain first by running `source ./init_n64_env.sh` from the repo root.
+Then run these commands from a copy of the SDK's `ultra/usr/src/pr/demos/onetri` directory:
 
 ```sh
 compat=$(mktemp -d)
@@ -94,9 +124,12 @@ Run `make -C tools/n64rom clippy` to lint the code and tests.
 The tests use the host `cpp` and do not need the SDK.
 Use `install` after changing the tool to update an existing host export.
 
-With the MIPS tools on your PATH, you can also run the ROM layout tests without the SDK:
+To run the ROM layout tests, load the exported toolchain so the assembler can find its shared libraries.
+The tests use small fixtures instead of SDK demo files.
+Run both commands from the repo root:
 
 ```sh
+source ./init_n64_env.sh
 cargo test --manifest-path tools/n64rom/Cargo.toml --test rom_layout -- --ignored
 ```
 

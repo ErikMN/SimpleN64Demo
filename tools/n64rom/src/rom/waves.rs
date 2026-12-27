@@ -35,8 +35,8 @@ pub(super) fn build(
     let boot = waves[0].segments().next().unwrap().0;
     let mut plan = Plan::default();
 
-    // Measure each segment in its own link. References to other waves get
-    // placeholder values on this pass; no bytes from this pass go into the ROM.
+    // Link each wave once to measure its segments. References to other waves
+    // use placeholder values here, so none of these bytes go into the ROM.
     for wave in waves {
         if wave.segments().next().unwrap().0 != boot {
             return Err(format!(
