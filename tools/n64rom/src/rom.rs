@@ -13,12 +13,6 @@ const CHECKSUM_END: usize = CODE_START + 0x100000;
 const MAX_SIZE: usize = 64 * 1024 * 1024;
 
 pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
-    if legacy && (args == ["--help"] || args.is_empty()) {
-        println!(
-            "Usage: mild [-D name[=value]] [-I dir] [-U name] [-m] [-o] [-s megabits] [-r rom] [-e elf] spec"
-        );
-        return Ok(());
-    }
     let mut args = args.iter();
     let mut cpp = crate::spec_preprocessor();
     let (mut spec_file, mut rom_file, mut elf_file) = (None, None, None);
@@ -177,10 +171,6 @@ impl LinkTools<'_> {
 }
 
 pub fn fix_headers(args: &[OsString]) -> Result<(), String> {
-    if args == ["--help"] {
-        println!("Usage: makemask <rom> ...");
-        return Ok(());
-    }
     if args.is_empty()
         || args
             .iter()

@@ -1,4 +1,5 @@
 mod elf;
+mod help;
 mod output;
 mod rom;
 mod spec;
@@ -8,14 +9,17 @@ use std::process::{Command, ExitCode};
 
 const STARTUP: &str = include_str!("startup.s");
 
-const USAGE: &str = "Usage: n64rom <inspect-spec|emit-linker-script|emit-raw> <spec> [-I <dir> ...]\n       n64rom emit-startup\n       n64rom build -r <rom> -e <elf> [-s <megabits>] [-o] <spec> [-I <dir> ...]\n       n64rom fix-header <rom> ...";
-
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     let executable = args.next().unwrap_or_default();
     let name = std::path::Path::new(&executable).file_name();
     let args: Vec<_> = args.collect();
-    let result = match name.and_then(OsStr::to_str) {
+    let name = name.and_then(OsStr::to_str);
+    if help::requested(&args) || (args.is_empty() && name != Some("makemask")) {
+        help::overview(name);
+        return ExitCode::SUCCESS;
+    }
+    let result = match name {
         Some("mild") => rom::build(&args, true),
         Some("makemask") => rom::fix_headers(&args),
         _ => run(args),
@@ -30,42 +34,38 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Vec<OsString>) -> Result<(), String> {
-    if args.is_empty()
-        || args == ["--help"]
-        || args.get(1).is_some_and(|arg| arg == "--help") && args.len() == 2
-    {
-        println!("{USAGE}");
-        return Ok(());
-    }
-
-    if let Some((command, options)) = args.split_first()
-        && command == "build"
-    {
-        return rom::build(options, false);
-    }
-
-    if let Some((command, options)) = args.split_first()
-        && command == "fix-header"
-    {
-        return rom::fix_headers(options);
-    }
-
-    if args == ["emit-startup"] {
-        print!("{STARTUP}");
-        return Ok(());
-    }
-
-    let [subcommand, path, options @ ..] = args.as_slice() else {
-        return Err(USAGE.into());
+    let Some((command, options)) = args.split_first() else {
+        return Err("expected a command. See 'n64rom --help'".into());
     };
-    if !matches!(
-        subcommand.to_str(),
-        Some("inspect-spec" | "emit-linker-script" | "emit-raw")
-    ) || path.is_empty()
-        || path.as_encoded_bytes().starts_with(b"-")
-    {
-        return Err(USAGE.into());
+    if help::requested(options) {
+        return help::command(command);
     }
+
+    match command.to_str() {
+        Some("build") => return rom::build(options, false),
+        Some("fix-header") => return rom::fix_headers(options),
+        Some("emit-startup") => {
+            if !options.is_empty() {
+                return Err(
+                    "emit-startup takes no arguments. See 'n64rom emit-startup --help'".into(),
+                );
+            }
+            print!("{STARTUP}");
+            return Ok(());
+        }
+        Some("inspect-spec" | "emit-linker-script" | "emit-raw") => {}
+        _ => return Err(help::unknown_command(command)),
+    }
+
+    let Some((path, options)) = options
+        .split_first()
+        .filter(|(path, _)| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"-"))
+    else {
+        return Err(format!(
+            "expected a spec file. See 'n64rom {} --help'",
+            command.to_string_lossy()
+        ));
+    };
 
     let mut cpp = spec_preprocessor();
     let mut options = options.iter();
@@ -89,12 +89,12 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
     let label = path.to_string_lossy();
     let source = preprocess(cpp, path)?;
     let spec = spec::parse(&source, &label)?;
-    if subcommand == "inspect-spec" {
+    if command == "inspect-spec" {
         print!("{spec}");
     } else {
         let root = std::env::var("ROOT").ok();
         let layout = spec::linker::emit(&spec, root.as_deref())?;
-        if subcommand == "emit-raw" {
+        if command == "emit-raw" {
             print!("{}", layout.raw_assembly);
         } else {
             print!("{}", layout.script);

@@ -4,6 +4,8 @@
 The spec tells the tool which objects to link and where to put them in memory.
 `n64rom` generates the startup code and linker script, runs the MIPS tools, and writes the ROM checksums.
 
+Run `n64rom --help` for the command list or `n64rom build --help` for build options.
+
 ## Build a ROM
 
 The plain and NuSystem demos use `n64rom` automatically. From the repo root, run `make export-toolchain`
