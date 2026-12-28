@@ -472,7 +472,12 @@ fn checks_the_full_boot_transfer_in_physical_ram() {
                 "beginseg name boot flags BOOT OBJECT address {address} entry boot stack 0x80020000 include boot.o endseg\n                 beginwave name demo include boot endwave"
             ),
         );
-        let result = dir.run(tool, &["emit-linker-script", "spec"]);
+        let result = Command::new(tool)
+            .current_dir(&dir.0)
+            .env("N64ROM_CPP", "cpp")
+            .args(["emit-linker-script", "spec"])
+            .output()
+            .unwrap();
         match expected_error {
             Some(message) => {
                 let error = String::from_utf8_lossy(&result.stderr);
