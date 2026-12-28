@@ -3,10 +3,11 @@
 Read this when changing the linker script, startup code, or ROM writer.
 
 - The 6102 boot code is followed by our startup code at ROM offset `0x1000`.
-  It normally loads at `0x80000400`. If a fixed BOOT address overlaps that space or lies beyond the
-  initial 1 MiB load window, startup sits just before BOOT in RAM.
+  Startup loads at `0x80000400` unless the spec gives BOOT a fixed address.
+  For fixed BOOT, startup loads just before it so the initial copy does not waste space on a gap.
   The ROM header uses the startup address from the linked ELF.
-  The initialized BOOT data still has to fit in the initial copy.
+  The initialized BOOT data has to fit in the initial 1 MiB copy.
+  The whole copy must fit in physical RAM without overwriting the boot parameters.
   BOOT goes before the other segments in the ROM even if a wave lists it later.
   The other segments keep their wave order.
 - In a multi-wave spec, GNU ld links each wave separately so the overlays can reuse symbol names.

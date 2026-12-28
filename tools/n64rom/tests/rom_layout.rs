@@ -401,6 +401,35 @@ fn checks_the_full_boot_transfer_in_physical_ram() {
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
+fn fixed_boot_does_not_spend_its_load_window_on_a_gap() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write(
+        "spec",
+        r#"
+beginseg name boot flags BOOT OBJECT address 0x80080000 entry boot stack 0x80200000 include boot.o endseg
+beginwave name demo include boot endwave
+"#,
+    );
+    dir.write(
+        "boot.s",
+        ".text\n.globl boot\nboot:\n .word 0x24020042\n .space 0x90000\n",
+    );
+    stdout(dir.run(
+        "mips64-elf-as",
+        &["-EB", "-march=vr4300", "-mabi=32", "-o", "boot.o", "boot.s"],
+    ));
+    stdout(dir.run(
+        env!("CARGO_BIN_EXE_n64rom"),
+        &["build", "-r", "demo.n64", "-e", "demo.elf", "spec"],
+    ));
+    let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+    assert_eq!(rom[8..12], 0x8007_ffc0_u32.to_be_bytes());
+    assert_eq!(rom[0x1040..0x1044], [0x24, 0x02, 0x00, 0x42]);
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
 fn fixed_boot_at_default_startup_address_keeps_its_address() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);
