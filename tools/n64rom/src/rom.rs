@@ -43,6 +43,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         directory: scratch.path(),
         root: root.as_deref(),
         startup: StartupPlacement::Compact,
+        quiet: false,
     };
     let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
     let wave_elfs = if waves.len() > 1 {
@@ -196,6 +197,7 @@ struct LinkTools<'a> {
     directory: &'a Path,
     root: Option<&'a str>,
     startup: StartupPlacement,
+    quiet: bool,
 }
 
 struct LinkedWave {
@@ -215,11 +217,22 @@ impl LinkTools<'_> {
             // Measure actual allocated sections before choosing whether to move startup.
             let measured = self.link(wave, None, false, &elf::RamOverlap::Ignore)?;
             if measured.startup_overlaps {
-                return LinkTools {
+                let candidate = LinkTools {
                     startup: StartupPlacement::Default,
+                    quiet: true,
                     ..*self
+                };
+                if candidate
+                    .link(wave, None, false, &elf::RamOverlap::Ignore)
+                    .is_ok_and(|linked| !linked.startup_overlaps)
+                {
+                    return LinkTools {
+                        quiet: false,
+                        ..candidate
+                    }
+                    .link(wave, None, print_map, overlap);
                 }
-                .link(wave, None, print_map, overlap);
+                // Neither location is clear. Leave the final overlap decision to the caller's policy.
             }
         }
         self.link(wave, None, print_map, overlap)
@@ -256,21 +269,26 @@ impl LinkTools<'_> {
         if print_map {
             linker.arg("-M");
         }
-        run(linker
+        linker
             // RAM overlap is a spec policy. The generated script still checks ROM ranges.
             .args(["--fatal-warnings", "--no-check-sections", "-G", "0", "-T"])
             .arg(&script)
             .arg("-o")
-            .arg(&elf))?;
+            .arg(&elf);
+        if self.quiet {
+            // A trial placement can fail without making the actual build fail.
+            let output = linker
+                .output()
+                .map_err(|error| format!("mips64-elf-ld: {error}"))?;
+            if !output.status.success() {
+                return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+            }
+        } else {
+            run(&mut linker)?;
+        }
         let elf = read_limited(&elf, 2 * MAX_SIZE)?;
         // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
         let startup_overlaps = elf::validate(&elf, &layout.sections, *overlap)?;
-        if startup_overlaps && self.startup == StartupPlacement::Default {
-            return Err(format!(
-                "wave {:?}: both startup locations overlap another RAM section",
-                wave.name
-            ));
-        }
         Ok(LinkedWave {
             elf,
             has_raw,

@@ -707,6 +707,63 @@ fn fixed_boot_selects_startup_from_the_linked_ram_ranges() {
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
+fn startup_conflicts_in_both_locations_follow_the_overlap_policy() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    for (name, source) in [
+        ("boot", ".text\n.globl boot\nboot:\n nop\n"),
+        ("buffer", ".bss\n.space 64\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    let spec = concat!(
+        "beginseg name boot flags BOOT OBJECT address 0x80000450 entry boot stack 0x80020000 include boot.o endseg\n",
+        "beginseg name buffer flags OBJECT address 0x80000400 include buffer.o endseg\n",
+        "beginwave name first.elf include boot include buffer endwave\n",
+    );
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let mild = dir.0.join("mild");
+    std::os::unix::fs::symlink(tool, &mild).unwrap();
+    let mild = mild.to_str().unwrap();
+    for spec in [
+        spec.to_owned(),
+        format!("{spec}beginwave name second.elf include boot endwave"),
+    ] {
+        dir.write("spec", spec);
+        let args = ["-r", "demo.n64", "-e", "demo.elf", "spec"];
+        let strict = dir.run(tool, &[&["build"][..], &args].concat());
+        assert!(!strict.status.success());
+        assert!(String::from_utf8_lossy(&strict.stderr).contains("memory overlap"));
+        let warning = dir.run(mild, &args);
+        assert!(String::from_utf8_lossy(&warning.stderr).contains("warning: memory overlap"));
+        stdout(warning);
+        for (command, prefix) in [(tool, &["build", "-o"][..]), (mild, &["-w"][..])] {
+            let result = dir.run(command, &[prefix, &args].concat());
+            assert!(
+                result.stderr.is_empty(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            stdout(result);
+            let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+            assert_eq!(rom[8..12], 0x80000410_u32.to_be_bytes());
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
 fn fixed_boot_at_default_startup_address_keeps_its_address() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);

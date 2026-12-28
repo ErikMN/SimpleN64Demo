@@ -41,8 +41,17 @@ pub(super) fn build(
     let mut tools = *tools;
     if startup_overlaps && waves[0].has_startup_fallback() {
         // BOOT is shared. If one wave needs the fallback, every wave must use it.
-        tools.startup = StartupPlacement::Default;
-        (plan, _) = measure_rom_layout(&tools, waves, &segment_names, boot_segment)?;
+        let candidate = LinkTools {
+            startup: StartupPlacement::Default,
+            quiet: true,
+            ..tools
+        };
+        if let Ok((candidate_plan, false)) =
+            measure_rom_layout(&candidate, waves, &segment_names, boot_segment)
+        {
+            tools.startup = candidate.startup;
+            plan = candidate_plan;
+        }
     }
 
     // The extracted payload starts after the header and boot code, at CODE_START.

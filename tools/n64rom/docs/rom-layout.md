@@ -6,7 +6,8 @@ Read this when changing the linker script, startup code, or ROM writer.
   Startup loads at `0x80000400` unless the spec gives BOOT a fixed address.
   For fixed BOOT, startup loads just before it so the initial copy does not waste space on a gap.
   If linked sections actually overlap compact startup, the builder tries the default address.
-  The fallback still has to fit BOOT in the initial load without overlapping another section.
+  Choose the fallback only if it fits BOOT and clears the conflict.
+  If neither address is clear, keep compact startup and apply the requested RAM overlap policy.
   All waves use the same choice. The standalone script command cannot measure section sizes
   and emits the compact layout for inspection.
   The ROM header uses the startup address from the linked ELF.
