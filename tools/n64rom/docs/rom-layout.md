@@ -16,8 +16,13 @@ Not every build needs every stage. Only output from the final link can go into t
 | Stage | What it decides | Used for ROM bytes? |
 | --- | --- | --- |
 | Wave measurement | Measures sizes and RAM addresses. Cross-wave addresses can be temporary. | No |
-| Startup trial | Checks whether moving startup clears a RAM collision and still leaves room for BOOT. | No |
+| Startup trial | Checks whether moving startup clears a collision, leaves room for BOOT, and links with real offsets. | No |
 | Final link | Resolves real addresses and checks the chosen layout and RAM overlap policy. | Yes |
+
+A measurement link can leave an ELF even if a linker assertion or relocation fails.
+Its sizes and addresses describe a tentative layout, not a valid build.
+Check the BOOT range before using it to size the ROM. If the measured layout suggests moving startup,
+try the new location with the real wave symbols before committing to it.
 
 For multiple waves, the tool collects the measurements before assigning shared ROM offsets.
 It then links each wave separately so overlays can reuse symbol names. Shared segments must have the
