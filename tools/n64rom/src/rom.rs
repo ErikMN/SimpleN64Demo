@@ -122,14 +122,19 @@ fn parse_build_options(args: &[OsString], legacy: bool) -> Result<BuildOptions, 
         match arg.to_str() {
             Some("-r") => rom_file = Some(PathBuf::from(next_value(&mut args)?)),
             Some("-e") => elf_file = Some(PathBuf::from(next_value(&mut args)?)),
-            Some("-s") => {
-                let value = next_value(&mut args)?;
-                minimum_rom_bytes = value
-                    .to_str()
-                    .and_then(|v| v.parse::<usize>().ok())
-                    .and_then(|v| v.checked_mul(BYTES_PER_MEGABIT))
-                    .filter(|&v| v <= MAX_SIZE)
-                    .ok_or("invalid ROM size in megabits")?;
+            Some("-s") => minimum_rom_bytes = parse_rom_size(&next_value(&mut args)?)?,
+            Some("-DD64") => return Err("64DD disk images are not supported (-DD64)".into()),
+            // GNU ld already fails on unresolved symbols, as requested by MILD's -E.
+            Some("-E") if legacy => {}
+            Some("-w") if legacy => overlap = elf::RamOverlap::Ignore,
+            Some(flag) if legacy && flag.len() > 2 && flag.starts_with("-r") => {
+                rom_file = Some(PathBuf::from(&flag[2..]));
+            }
+            Some(flag) if legacy && flag.len() > 2 && flag.starts_with("-e") => {
+                elf_file = Some(PathBuf::from(&flag[2..]));
+            }
+            Some(flag) if legacy && flag.len() > 2 && flag.starts_with("-s") => {
+                minimum_rom_bytes = parse_rom_size(std::ffi::OsStr::new(&flag[2..]))?;
             }
             Some("-I" | "-D" | "-U") => {
                 cpp.arg(arg).arg(next_value(&mut args)?);
@@ -173,6 +178,15 @@ fn parse_build_options(args: &[OsString], legacy: bool) -> Result<BuildOptions, 
         overlap,
         cpp,
     })
+}
+
+fn parse_rom_size(value: &std::ffi::OsStr) -> Result<usize, String> {
+    value
+        .to_str()
+        .and_then(|value| value.parse::<usize>().ok())
+        .and_then(|size| size.checked_mul(BYTES_PER_MEGABIT))
+        .filter(|&bytes| bytes <= MAX_SIZE)
+        .ok_or_else(|| "invalid ROM size in megabits".into())
 }
 
 struct LinkTools<'a> {
@@ -419,6 +433,25 @@ mod tests {
         }
         let args = ["-s", "513", "spec"].map(OsString::from);
         assert!(parse_build_options(&args, true).is_err());
+    }
+
+    #[test]
+    fn legacy_build_accepts_attached_options_and_overlap_flags() {
+        let args = ["-E", "-w", "-rgame.n64", "-egame.out", "-s9", "spec"].map(OsString::from);
+        let options = parse_build_options(&args, true).unwrap();
+        assert_eq!(options.rom_file.file_name().unwrap(), "game.n64");
+        assert_eq!(options.elf_file.file_name().unwrap(), "game.out");
+        assert_eq!(options.minimum_rom_bytes, 1_179_648);
+        assert!(matches!(options.overlap, elf::RamOverlap::Ignore));
+    }
+
+    #[test]
+    fn rejects_disk_mode_instead_of_defining_a_macro() {
+        let args = ["-DD64", "spec"].map(OsString::from);
+        for legacy in [true, false] {
+            let error = parse_build_options(&args, legacy).err().unwrap();
+            assert_eq!(error, "64DD disk images are not supported (-DD64)");
+        }
     }
 
     #[test]

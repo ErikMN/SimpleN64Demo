@@ -101,6 +101,8 @@ def rom_destination(name, args):
             value = next(options, None)
             if option == "-r":
                 path = value
+        elif name == "mild" and option.startswith("-r"):
+            path = option[2:]
     return Path(path).absolute() if path else None
 
 

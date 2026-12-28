@@ -23,7 +23,11 @@ fn main() -> ExitCode {
     let executable = args.next().unwrap_or_default();
     let name = std::path::Path::new(&executable).file_name();
     let args: Vec<_> = args.collect();
-    let name = name.and_then(OsStr::to_str);
+    let name = match name.and_then(OsStr::to_str) {
+        Some("mild.exe") => Some("mild"),
+        Some("makemask.exe") => Some("makemask"),
+        name => name,
+    };
     if help::requested(&args) || (args.is_empty() && name != Some("makemask")) {
         help::overview(name);
         return ExitCode::SUCCESS;

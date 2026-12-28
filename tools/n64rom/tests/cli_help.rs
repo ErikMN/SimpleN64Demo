@@ -62,6 +62,9 @@ fn build_help_shows_real_options_and_legacy_defaults() {
     assert!(legacy.contains("default: rom)"));
     assert!(legacy.contains("default: rom.out)"));
     assert_eq!(legacy, help("mild", &["-h"]));
+    assert_eq!(legacy, help("mild.exe", &["--help"]));
+    assert!(legacy.contains("-s9"));
+    assert!(legacy.contains("Stop on unresolved symbols"));
 }
 
 #[test]
