@@ -1,3 +1,6 @@
+// Starts the command-line tool and chooses the native, mild, or makemask interface.
+// Runs the C preprocessor before handing a spec to the inspection or ROM builder code.
+
 mod elf;
 mod help;
 mod output;

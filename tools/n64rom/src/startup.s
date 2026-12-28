@@ -1,3 +1,6 @@
+# Runs before the program's BOOT entry point.
+# Clears the BOOT segment's uninitialized data, sets the stack pointer, and jumps to the program.
+
     .text
     .set noreorder
     .globl _start

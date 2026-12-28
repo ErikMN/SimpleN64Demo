@@ -1,3 +1,6 @@
+// Checks the linked MIPS ELF before it becomes a ROM.
+// Verifies that allocated sections match the spec, fit in memory, and only overlap when allowed.
+
 use std::ops::Range;
 
 const SECTION_HEADER_SIZE: usize = 40;

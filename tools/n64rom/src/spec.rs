@@ -1,3 +1,6 @@
+// Reads a preprocessed spec into named segments and waves.
+// Keeps the original file and line for errors, even when a directive comes from an included header.
+
 pub mod linker;
 
 use std::borrow::Cow;

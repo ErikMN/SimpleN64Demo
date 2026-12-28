@@ -1,3 +1,5 @@
+// Exercises placing a segment after another one with an alignment and a size limit.
+
 beginseg
   name "code"
   flags BOOT OBJECT

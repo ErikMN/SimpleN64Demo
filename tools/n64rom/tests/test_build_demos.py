@@ -1,4 +1,7 @@
-"""Test report attribution without the Nintendo SDK or the MIPS tools."""
+"""Check how the SDK build runner reports results.
+
+Use small Makefiles and a stand-in ROM tool so these tests need neither the SDK nor the MIPS tools.
+"""
 
 from pathlib import Path
 import shutil

@@ -1,3 +1,5 @@
+// Contains a misspelled directive to check its reported line after preprocessing.
+
 #include "headers/layout.h"
 
 /* A multiline comment

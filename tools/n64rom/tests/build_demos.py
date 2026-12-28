@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Try the default ROM build in each demo directory without editing the SDK."""
+"""Build SDK demos in temporary copies and report which ones produced a ROM.
+
+Keep compiler or Make failures separate from n64rom errors so the report shows where a build stopped.
+"""
 
 import argparse
 from collections import Counter, defaultdict

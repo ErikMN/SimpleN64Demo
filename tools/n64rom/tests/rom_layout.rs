@@ -1,3 +1,6 @@
+// Builds small ROMs with the MIPS tools and checks the actual ELF and ROM bytes.
+// Also tests early build errors that should be caught without running the cross-toolchain.
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;

@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+// Checks the help text and errors through the actual command-line executable.
+// Also runs it under the mild and makemask names to check their options and defaults.
+
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 

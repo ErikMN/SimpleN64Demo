@@ -1,3 +1,6 @@
+// Keeps build outputs from replacing inputs and stages new files before installing them.
+// Restores the previous files if replacing a later output fails.
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

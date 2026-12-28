@@ -1,3 +1,6 @@
+// Turns a wave's placement rules into a GNU ld script.
+// Assigns RAM addresses and ROM offsets and emits the assembly used to include raw asset files.
+
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};

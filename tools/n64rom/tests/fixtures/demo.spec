@@ -1,3 +1,5 @@
+// Exercises macro expansion, quoted object paths, and segment order within a wave.
+
 #include <layout.h>
 
 beginseg

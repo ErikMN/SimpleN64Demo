@@ -1,3 +1,6 @@
+// Defines the command-line help for n64rom and its two legacy names.
+// Shows what each command needs, what it writes, and how to run it.
+
 use std::ffi::{OsStr, OsString};
 
 const OVERVIEW: &str = "\

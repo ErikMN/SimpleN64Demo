@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Builds n64rom and installs it beside the MIPS tools.
+# Fetches and verifies the boot data only when the installed copy is missing or does not match.
+
 set -eu
 
 if [ "$#" -ne 1 ]; then

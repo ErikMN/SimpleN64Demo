@@ -1,3 +1,6 @@
+// Checks spec parsing and linker script output through the command line.
+// Uses the host preprocessor to test macros, placement rules, and source locations without the SDK.
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -155,7 +158,7 @@ fn syntax_error_points_back_to_the_spec_after_an_include() {
     assert!(output.stdout.is_empty());
     assert_eq!(
         String::from_utf8_lossy(&output.stderr).trim(),
-        r#"n64rom: bad-directive.spec:7: segment "code": unknown directive "aliggn""#
+        r#"n64rom: bad-directive.spec:9: segment "code": unknown directive "aliggn""#
     );
 }
 
@@ -172,7 +175,7 @@ fn layout_error_names_the_directive_in_the_included_file() {
         assert!(output.stdout.is_empty());
         assert_eq!(
             String::from_utf8_lossy(&output.stderr).trim(),
-            r#"n64rom: headers/bad placement.h:4: segment "stage01": after refers to unknown segment "cod""#
+            r#"n64rom: headers/bad placement.h:6: segment "stage01": after refers to unknown segment "cod""#
         );
     }
 }

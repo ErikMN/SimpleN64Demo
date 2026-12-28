@@ -1,3 +1,5 @@
+// Checks script generation for a fixed BOOT address and a numbered data segment.
+
 beginseg
   name "data"
   flags OBJECT

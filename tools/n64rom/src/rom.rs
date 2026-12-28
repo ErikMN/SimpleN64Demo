@@ -1,3 +1,7 @@
+// Builds a ROM and its debugger ELF from a spec using the MIPS tools.
+// Runs the assembler, linker and objcopy, then writes the boot data and header checksums.
+// Also updates checksums in an existing ROM without relinking it.
+
 mod waves;
 
 use std::ffi::OsString;

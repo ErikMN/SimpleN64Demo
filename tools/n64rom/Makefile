@@ -1,3 +1,6 @@
+# Provides shortcuts for building, testing, installing, and inspecting n64rom.
+# Uses the exported N64 toolchain for commands that need the MIPS tools.
+
 CARGO ?= cargo
 PYTHON ?= python3
 DEMO ?=

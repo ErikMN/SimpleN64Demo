@@ -1,3 +1,6 @@
+// Links specs with more than one wave into one ROM and a separate ELF for each wave.
+// Measures the segments first, then links again with their final ROM offsets so shared data is stored once.
+
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
