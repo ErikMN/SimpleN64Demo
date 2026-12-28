@@ -7,6 +7,18 @@ use std::path::{Path, PathBuf};
 use crate::scratch::Scratch;
 
 pub fn destination(path: &Path) -> Result<PathBuf, String> {
+    // Path::file_name ignores trailing separators and ".". Check the original
+    // spelling first so a directory-only path cannot replace a regular file.
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let is_separator = |byte: &u8| std::path::is_separator(char::from(*byte));
+    let ends_in_separator = bytes.last().is_some_and(is_separator);
+    let ends_in_dot = bytes
+        .strip_suffix(b".")
+        .is_some_and(|parent| parent.is_empty() || parent.last().is_some_and(is_separator));
+    if ends_in_separator || ends_in_dot {
+        return Err(format!("invalid output path: {}", path.display()));
+    }
+
     let file_name = path
         .file_name()
         .ok_or_else(|| format!("invalid output path: {}", path.display()))?;

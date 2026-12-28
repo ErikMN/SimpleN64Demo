@@ -634,6 +634,38 @@ beginwave name "demo" include "boot" endwave
 }
 
 #[test]
+fn rejects_directory_only_output_paths_without_replacing_files() {
+    let dir = Fixture::new();
+    dir.write("ordinary", b"existing ROM path");
+    dir.write("ordinaryelf", b"existing ELF path");
+    for (rom, elf, invalid_path) in [
+        ("ordinary/", "new.elf", "ordinary/"),
+        ("new.n64", "ordinaryelf/.", "ordinaryelf/."),
+    ] {
+        let result = dir.run(
+            env!("CARGO_BIN_EXE_n64rom"),
+            &["build", "-r", rom, "-e", elf, "spec"],
+        );
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains(&format!("invalid output path: {invalid_path}")),
+            "{error}"
+        );
+        assert_eq!(
+            fs::read(dir.0.join("ordinary")).unwrap(),
+            b"existing ROM path"
+        );
+        assert_eq!(
+            fs::read(dir.0.join("ordinaryelf")).unwrap(),
+            b"existing ELF path"
+        );
+        assert!(!dir.0.join("new.elf").exists());
+        assert!(!dir.0.join("new.n64").exists());
+    }
+}
+
+#[test]
 fn build_options_require_a_value_before_the_next_flag() {
     let dir = Fixture::new();
     let tool = env!("CARGO_BIN_EXE_n64rom");
