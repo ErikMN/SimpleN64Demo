@@ -146,7 +146,7 @@ This builds the current tool and tries the default Make target in each SDK direc
 It also builds both project demos. Builds run in temporary copies and do not launch an emulator.
 Each directory gets one result, even if it has several spec variants. `DEMO` filters by path.
 
-- **PASS:** The Makefile used `n64rom` and produced a ROM.
+- **PASS:** A ROM from `n64rom` still exists with an N64 header after Make finishes.
 - **ROM FAIL:** `n64rom` or its `makemask` entry point returned an error. Read the log for the cause.
 - **LINK FAIL:** The linker reported an unresolved reference while building the ROM.
 - **BUILD FAIL:** Something outside the ROM commands failed, such as a compiler error or missing SDK input.

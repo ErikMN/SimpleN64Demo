@@ -44,9 +44,28 @@ class DemoReportTest(unittest.TestCase):
             ("PASS", "out/demo.n64"),
         )
 
+    def test_records_the_rom_from_recursive_make(self):
+        nested = self.directory / "nested"
+        nested.mkdir()
+        (nested / "Makefile").write_text("all:\n\tmild -r demo.n64 spec\n")
+        self.assertEqual(
+            self.build("all:\n\t$(MAKE) -C nested\n"),
+            ("PASS", "nested/demo.n64"),
+        )
+
+    def test_does_not_count_a_rom_removed_or_invalidated_by_make(self):
+        for command in ("rm demo.n64", "printf junk > demo.n64"):
+            with self.subTest(command=command):
+                self.assertEqual(
+                    self.build(
+                        f"all:\n\tmild -r demo.n64 spec\n\t{command}\n"),
+                    ("SKIP", "no generated ROM remains after make"),
+                )
+
     def test_does_not_count_an_unrelated_rom(self):
         (self.directory / "source.bin").write_bytes(bytes.fromhex("80371240"))
-        status, _ = self.build("all:\n\tmild --help\n\tcp source.bin copied.n64\n")
+        status, _ = self.build(
+            "all:\n\tmild --help\n\tcp source.bin copied.n64\n")
         self.assertEqual(status, "SKIP")
 
     def test_attributes_a_redirected_error_to_the_rom_tool(self):
@@ -60,7 +79,8 @@ class DemoReportTest(unittest.TestCase):
         (self.directory / "input.o").touch()
         (self.directory / "old.n64").write_bytes(bytes.fromhex("80371240"))
         self.assertEqual(
-            self.build("all: old.n64\nold.n64: input.o\n\tmild -r old.n64 spec\n"),
+            self.build(
+                "all: old.n64\nold.n64: input.o\n\tmild -r old.n64 spec\n"),
             ("PASS", "old.n64"),
         )
 

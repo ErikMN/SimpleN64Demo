@@ -108,6 +108,16 @@ def file_stamp(path):
     return None
 
 
+def has_rom_header(path):
+    if not path.is_file():
+        return False
+    try:
+        with path.open("rb") as rom:
+            return rom.read(4) in ROM_MAGIC
+    except OSError:
+        return False
+
+
 def run_tool(name, args):
     if name in ("spicy", "makerom"):
         name = "mild"
@@ -121,23 +131,25 @@ def run_tool(name, args):
     event = {"status": result.returncode}
     if result.returncode:
         event["error"] = diagnostic(result.stderr.decode(errors="replace"))
-    elif path and path.is_file() and file_stamp(path) != before:
-        with path.open("rb") as rom:
-            if rom.read(4) in ROM_MAGIC:
-                event["rom"] = os.path.relpath(path)
+    elif path and file_stamp(path) != before and has_rom_header(path):
+        # Recursive Make can run this wrapper from another directory.
+        event["rom"] = str(path)
     with Path(os.environ["N64ROM_TEST_TRACE"]).open("a") as trace:
         print(json.dumps(event), file=trace)
     return result.returncode
 
 
 def cargo_build(cargo):
-    command = [*shlex.split(cargo), "build", "--bin", "n64rom", "--message-format=json-render-diagnostics"]
-    result = subprocess.run(command, cwd=REPO / "tools/n64rom", stdout=subprocess.PIPE, text=True)
+    command = [*shlex.split(cargo), "build", "--bin",
+               "n64rom", "--message-format=json-render-diagnostics"]
+    result = subprocess.run(
+        command, cwd=REPO / "tools/n64rom", stdout=subprocess.PIPE, text=True)
     artifact = None
     for line in result.stdout.splitlines():
         message = json.loads(line)
         if message["reason"] == "compiler-message":
-            print(message["message"].get("rendered") or message["message"]["message"], file=sys.stderr)
+            print(message["message"].get("rendered")
+                  or message["message"]["message"], file=sys.stderr)
         if (message["reason"] == "compiler-artifact" and message.get("executable")
                 and message["target"]["name"] == "n64rom"):
             artifact = Path(message["executable"]).resolve()
@@ -189,9 +201,11 @@ def build_demo(directory, specs, cmd, env, log, timeout):
     # retry with -B so an existing ROM cannot hide the build we meant to test.
     spec_flags = [arg for spec in specs for arg in ("-W", spec)]
     deadline = monotonic() + timeout
-    status = run_make(directory, [cmd[0], *spec_flags, *cmd[1:]], env, log, deadline)
+    status = run_make(
+        directory, [cmd[0], *spec_flags, *cmd[1:]], env, log, deadline)
     if status == 0 and not trace.stat().st_size:
-        status = run_make(directory, [cmd[0], "-B", *cmd[1:]], env, log, deadline)
+        status = run_make(
+            directory, [cmd[0], "-B", *cmd[1:]], env, log, deadline)
     if status is None:
         return "TIMEOUT", f"exceeded {timeout}s"
 
@@ -205,16 +219,23 @@ def build_demo(directory, specs, cmd, env, log, timeout):
         return ("LINK FAIL" if "undefined reference" in reason else "ROM FAIL"), reason
     if status:
         return "BUILD FAIL", diagnostic(log.read_text(errors="replace"))
-    outputs = [event["rom"] for event in events if "rom" in event]
+    outputs = dict.fromkeys(event["rom"] for event in events if "rom" in event)
+    # Later recipe steps may delete or overwrite a ROM after the tool succeeds.
+    remaining = [os.path.relpath(path, directory)
+                 for path in outputs if has_rom_header(Path(path))]
+    if remaining:
+        return "PASS", ", ".join(remaining)
     if outputs:
-        return "PASS", ", ".join(dict.fromkeys(outputs))
+        return "SKIP", "no generated ROM remains after make"
     return "SKIP", "no new ROM from n64rom"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tool", type=Path, help="use this executable instead of building with Cargo")
-    parser.add_argument("--cargo", default="cargo", help="Cargo command (default: cargo)")
+    parser.add_argument(
+        "--tool", type=Path, help="use this executable instead of building with Cargo")
+    parser.add_argument("--cargo", default="cargo",
+                        help="Cargo command (default: cargo)")
     parser.add_argument("--toolchain", type=Path, default=REPO / "n64chain")
     parser.add_argument("--match", default="",
                         help="only try demo paths containing this text")
@@ -281,7 +302,8 @@ def main():
             else:
                 directory = shutil.copytree(source, work / source.name)
             log = report_dir / f"{index:03d}-{source.name}.log"
-            build_cmd = [*cmd, sdk_flags] if source.is_relative_to(sdk) else cmd
+            build_cmd = [
+                *cmd, sdk_flags] if source.is_relative_to(sdk) else cmd
             status, details = build_demo(
                 directory, specs, build_cmd, env, log, args.timeout)
             totals[status] += 1
