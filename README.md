@@ -105,6 +105,20 @@ source init_n64_env.sh
 Then run your build in the same terminal. `make build-demo` loads this environment for you.
 If the error persists, check that `libopcodes-2.34.so` is present in `n64chain/`.
 
+## Upload a ROM to a 64drive
+
+Install [g64drive](https://github.com/rasky/g64drive) and connect the 64drive to the PC by USB.
+Switch the N64 off, then run this from the repository root with a ROM you have already built:
+
+```sh
+tools/64drive-upload.sh --console-off SimpleN64Demo/SimpleN64Demo.n64
+```
+
+If `g64drive` is not on your `PATH`, set `G64DRIVE` to the executable's path.
+The script writes to cartridge RAM and reads back the ROM to check the transfer.
+It does not change saves or firmware.
+After it reports a match, leave USB connected and switch the N64 on to test the ROM.
+
 ## Emulators
 
 [gopher64](https://github.com/gopher64/gopher64) is included when setting up the n64chain.
