@@ -14,6 +14,8 @@ from build_demos import build_demo, checksum_6102, tools_for_build
 FAKE_TOOL = """#!/bin/sh
 case "$1" in
     --help) exit 0 ;;
+    -*) ;;
+    *.n64) test -f "$1"; exit $? ;;
     fail) echo 'n64rom: unsupported test spec' >&2; exit 1 ;;
 esac
 if [ "$1" = -r ]; then
@@ -59,6 +61,12 @@ class DemoReportTest(unittest.TestCase):
     def build(self, makefile):
         (self.directory / "Makefile").write_text(makefile)
         return build_demo(self.directory, ["spec"], ["make"], self.env, self.log, 5)
+
+    def test_exe_aliases_work_and_record_the_rom(self):
+        self.assertEqual(
+            self.build("all:\n\tmild.exe -rdemo.n64 spec\n\tmakemask.exe demo.n64\n"),
+            ("PASS", "demo.n64"),
+        )
 
     def test_records_the_rom_in_a_subdirectory(self):
         self.assertEqual(

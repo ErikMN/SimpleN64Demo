@@ -63,7 +63,7 @@ def tools_for_build(work, tool, toolchain):
     entry_points = work / "n64rom"
     bin_dir.mkdir()
     entry_points.mkdir()
-    for name in ("n64rom", "mild", "makemask", "makerom", "spicy"):
+    for name in ("n64rom", "mild", "mild.exe", "makemask", "makemask.exe", "makerom", "spicy"):
         wrapper = bin_dir / name
         wrapper.write_text(WRAPPER)
         wrapper.chmod(0o755)
@@ -189,7 +189,8 @@ def elf_entry(path):
 def run_tool(name, args):
     if name in ("spicy", "makerom"):
         name = "mild"
-    path, elf_path, minimum = rom_output(name, args)
+    # Track .exe outputs the same way, but invoke that name to test CLI dispatch.
+    path, elf_path, minimum = rom_output(name.removesuffix(".exe"), args)
     before = file_stamp(path)
     elf_before = file_stamp(elf_path)
     command = [Path(os.environ["N64ROM_TEST_BIN"]) / name, *args]
