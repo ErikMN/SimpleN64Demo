@@ -174,6 +174,10 @@ The patch fixes build paths, filename case, and compiler and linker settings.
 The runner also removes trailing DOS end-of-file markers from source and Makefiles in that copy.
 The patch does not include SDK assets or generated files. Use `test-demos` for the unpatched SDK baseline.
 
+Some demos need GCC's O32 runtime library (`libgcc.a`), which older exports do not include.
+To test those demos, run `make export-toolchain` in a fresh checkout. Running it with an existing
+toolchain refreshes only `n64rom`.
+
 - **PASS:** A ROM survived Make and passed size, boot data, startup address, and checksum checks.
   The build must write a fresh MIPS ELF header with a matching entry address.
   The sweep does not validate the ELF section table or test debugger usability.

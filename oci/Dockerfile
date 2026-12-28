@@ -19,7 +19,7 @@ RUN apt-get update && \
   xargs -a /opt/debian_dependencies.txt apt-get install -y -f --no-install-recommends && \
   apt-get clean && rm -rf /var/lib/apt/lists/*
 
-COPY tools/setup_n64_toolchain.sh /opt/tools/
+COPY tools/setup_n64_toolchain.sh tools/gcc-runtime.patch /opt/tools/
 
 RUN chmod +x /opt/tools/setup_n64_toolchain.sh
 

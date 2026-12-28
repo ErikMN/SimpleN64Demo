@@ -122,6 +122,19 @@ def tools_for_build(work, tool, toolchain):
     return bin_dir, env
 
 
+def sdk_libgcc(bin_dir, env):
+    """Find the O32 libgcc archive without relying on SDK Makefile settings."""
+    result = subprocess.run(
+        [str(bin_dir / "mips64-elf-gcc"), "-mabi=32",
+         "-march=vr4300", "-print-libgcc-file-name"],
+        env=env, capture_output=True, text=True)
+    archive = Path(result.stdout.strip())
+    # Older exports print only "libgcc.a" because the archive was not installed.
+    if result.returncode == 0 and archive.is_absolute() and archive.is_file():
+        return archive
+    return None
+
+
 def rom_output(name, args):
     if name == "n64rom":
         if not args or args[0] != "build":
@@ -456,14 +469,17 @@ def main():
             f"GCCFLAG=-c -I{root / 'usr/include'} -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 "
             "-D_LANGUAGE_C -D_ULTRA64 -D__EXTENSIONS__ -mabi=32 -march=vr4300 -mtune=vr4300"
         )
+        sdk_build_cmd = [*cmd, sdk_flags]
+        if args.linux_sdk and any(source.is_relative_to(sdk) for source, _, _ in cases):
+            if archive := sdk_libgcc(toolchain / "tools/bin", env):
+                sdk_build_cmd.append(f"N64_LIBGCC={archive}")
         for index, (source, specs, label) in enumerate(cases, 1):
             if source.is_relative_to(sdk):
                 directory = sdk_copy / source.relative_to(sdk)
             else:
                 directory = shutil.copytree(source, work / source.name)
             log = report_dir / f"{index:03d}-{source.name}.log"
-            build_cmd = [
-                *cmd, sdk_flags] if source.is_relative_to(sdk) else cmd
+            build_cmd = sdk_build_cmd if source.is_relative_to(sdk) else cmd
             status, details = build_demo(
                 directory, specs, build_cmd, env, log, args.timeout)
             totals[status] += 1

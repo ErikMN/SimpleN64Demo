@@ -538,3 +538,90 @@ index e981017..304e3b1 100644
  		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
  
  ifeq ($(FINAL), YES)
+diff --git a/ultra/usr/src/pr/demos/autofill/Makefile b/ultra/usr/src/pr/demos/autofill/Makefile
+index 287415b..68b3aac 100644
+--- a/ultra/usr/src/pr/demos/autofill/Makefile
++++ b/ultra/usr/src/pr/demos/autofill/Makefile
+@@ -55,7 +55,7 @@ default:	$(TARGETS)
+ include $(COMMONRULES)
+ 
+ $(CODESEGMENT):	$(CODEOBJECTS)
+-		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
++		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS) $(N64_LIBGCC)
+ 
+ ifeq ($(FINAL), YES)
+ $(TARGETS) $(APP):      spec $(OBJECTS)
+diff --git a/ultra/usr/src/pr/demos/blockmonkey/Makefile b/ultra/usr/src/pr/demos/blockmonkey/Makefile
+index 36b74d9..692c6a4 100644
+--- a/ultra/usr/src/pr/demos/blockmonkey/Makefile
++++ b/ultra/usr/src/pr/demos/blockmonkey/Makefile
+@@ -54,7 +54,7 @@ default:	$(TARGETS)
+ include $(COMMONRULES)
+ 
+ $(CODESEGMENT):	$(CODEOBJECTS)
+-		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
++		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS) $(N64_LIBGCC)
+ 
+ ifeq ($(FINAL), YES)
+ $(TARGETS) $(APP):      spec $(OBJECTS)
+diff --git a/ultra/usr/src/pr/demos/ci8fb/Makefile b/ultra/usr/src/pr/demos/ci8fb/Makefile
+index 83ff297..cc66b21 100644
+--- a/ultra/usr/src/pr/demos/ci8fb/Makefile
++++ b/ultra/usr/src/pr/demos/ci8fb/Makefile
+@@ -55,7 +55,7 @@ default:	$(TARGETS)
+ include $(COMMONRULES)
+ 
+ $(CODESEGMENT):	$(CODEOBJECTS)
+-		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
++		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS) $(N64_LIBGCC)
+ 
+ ifeq ($(FINAL), YES)
+ $(TARGETS) $(APP):      spec $(OBJECTS)
+diff --git a/ultra/usr/src/pr/demos/threadmonkey/Makefile b/ultra/usr/src/pr/demos/threadmonkey/Makefile
+index 5805742..6d3bfa2 100644
+--- a/ultra/usr/src/pr/demos/threadmonkey/Makefile
++++ b/ultra/usr/src/pr/demos/threadmonkey/Makefile
+@@ -19,7 +19,7 @@ APP =		blocks.out
+ ifeq ($(FINAL), YES)
+ OPTIMIZER       = -O2
+ LCDEFS          = -DNDEBUG -D_FINALROM -DF3DEX_GBI_2
+-N64LIB          = -lgultra_rom
++N64LIB          = -lgultra
+ else
+ OPTIMIZER       = -g
+ LCDEFS          = -DDEBUG -DF3DEX_GBI_2
+@@ -54,7 +54,7 @@ default:	$(TARGETS)
+ include $(COMMONRULES)
+ 
+ $(CODESEGMENT):	$(CODEOBJECTS)
+-		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
++		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS) $(N64_LIBGCC)
+ 
+ ifeq ($(FINAL), YES)
+ $(TARGETS) $(APP):      spec $(OBJECTS)
+diff --git a/ultra/usr/src/pr/demos_old/gtdemo/Makefile b/ultra/usr/src/pr/demos_old/gtdemo/Makefile
+index 32e54c1..77436ff 100644
+--- a/ultra/usr/src/pr/demos_old/gtdemo/Makefile
++++ b/ultra/usr/src/pr/demos_old/gtdemo/Makefile
+@@ -59,7 +59,7 @@ default:	$(TARGETS)
+ include $(COMMONRULES)
+ 
+ $(CODESEGMENT):	$(CODEOBJECTS)
+-		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
++		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS) $(N64_LIBGCC)
+ 
+ ifeq ($(FINAL), YES)
+ $(TARGETS) $(APP):      spec $(OBJECTS)
+diff --git a/ultra/usr/src/pr/demos_old/turbomonkey/Makefile b/ultra/usr/src/pr/demos_old/turbomonkey/Makefile
+index 0e923fb..24003ae 100644
+--- a/ultra/usr/src/pr/demos_old/turbomonkey/Makefile
++++ b/ultra/usr/src/pr/demos_old/turbomonkey/Makefile
+@@ -55,7 +55,7 @@ default:	$(TARGETS)
+ include $(COMMONRULES)
+ 
+ $(CODESEGMENT):	$(CODEOBJECTS)
+-		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
++		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS) $(N64_LIBGCC)
+ 
+ ifeq ($(FINAL), YES)
+ $(TARGETS) $(APP):      spec $(OBJECTS)

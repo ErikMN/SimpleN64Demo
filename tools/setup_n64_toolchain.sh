@@ -74,6 +74,13 @@ build_toolchain() {
     git clone https://github.com/tj90241/n64chain.git "$N64_TOOL_CHAIN"
   fi
 
+  # Build the O32 compiler runtime alongside GCC. The upstream script only builds GCC.
+  local runtime_patch="$TOOLS_DIR/gcc-runtime.patch"
+  local -a apply_patch=(git -C "$N64_TOOL_CHAIN" --git-dir=/dev/null --work-tree=. apply --no-index)
+  if ! "${apply_patch[@]}" --reverse --check "$runtime_patch" 2>/dev/null; then
+    "${apply_patch[@]}" "$runtime_patch"
+  fi
+
   # Use HTTPS for GNU source downloads in older n64chain checkouts.
   sed -i -e 's/BINUTILS="ftp:/BINUTILS="https:/' \
     -e 's/GCC="ftp:/GCC="https:/' -e 's/MAKE="ftp:/MAKE="https:/' "$build_script"
@@ -82,6 +89,13 @@ build_toolchain() {
     echo "${FMT_RED}*** Failed to build N64 toolchain${FMT_RESET}" >&2
     return 1
   }
+  local runtime
+  if ! runtime=$("$N64_TOOL_CHAIN/tools/bin/mips64-elf-gcc" -mabi=32 -march=vr4300 -print-libgcc-file-name) ||
+    [[ "$runtime" != /* || ! -s "$runtime" ]]; then
+    echo "${FMT_RED}*** The N64 cross-compiler did not install its O32 libgcc.a${FMT_RESET}" >&2
+    return 1
+  fi
+
   # Keep the compiler on retry even if the SDK or an emulator fails later.
   touch "$N64_TOOL_CHAIN/.cross_compiler_built"
 }
