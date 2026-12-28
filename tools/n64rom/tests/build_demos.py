@@ -13,6 +13,7 @@ import re
 import shlex
 import shutil
 import signal
+from struct import iter_unpack, unpack_from
 import subprocess
 import sys
 import tempfile
@@ -21,8 +22,10 @@ from time import monotonic
 REPO = Path(__file__).resolve().parents[3]
 MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 DEMO_NAMES = ("SimpleN64Demo", "SimpleN64DemoNusys")
-ROM_MAGIC = (bytes.fromhex("80371240"), bytes.fromhex(
-    "37804012"), bytes.fromhex("40123780"))
+ROM_MAGIC = bytes.fromhex("80371240")
+BOOT_OFFSET = 0x1000
+BOOT_SIZE = 1024 * 1024
+MAX_ROM_SIZE = 64 * 1024 * 1024
 
 STATUS_COLORS = {
     "PASS": "1;32",
@@ -85,25 +88,33 @@ def tools_for_build(work, tool, toolchain):
     return bin_dir, env
 
 
-def rom_destination(name, args):
+def rom_output(name, args):
     if name == "n64rom":
         if not args or args[0] != "build":
-            return None
+            return None, 0
         args = args[1:]
     elif name != "mild":
-        return None
+        return None, 0
 
-    # Read the same -r argument as the builder. Mild defaults to a file named rom.
     path = "rom" if name == "mild" else None
+    size = None
     options = iter(args)
     for option in options:
         if option in ("-r", "-e", "-s", "-I", "-D", "-U"):
             value = next(options, None)
             if option == "-r":
                 path = value
+            elif option == "-s":
+                size = value
         elif name == "mild" and option.startswith("-r"):
             path = option[2:]
-    return Path(path).absolute() if path else None
+        elif name == "mild" and option.startswith("-s"):
+            size = option[2:]
+    try:
+        minimum = int(size or 0) * (128 * 1024)
+    except ValueError:
+        minimum = 0  # The ROM tool reports invalid -s values.
+    return (Path(path).absolute() if path else None), minimum
 
 
 def file_stamp(path):
@@ -113,20 +124,50 @@ def file_stamp(path):
     return None
 
 
-def has_rom_header(path):
-    if not path.is_file():
-        return False
+def checksum_6102(data):
+    # Check independently of the executable under test, including the equality case.
+    mask = 0xffffffff
+    total = carry = xor = rotations = mix = combined = 0xf8ca4ddc
+    for (word,) in iter_unpack(">I", data):
+        total += word
+        if total > mask:
+            carry = (carry + 1) & mask
+            total &= mask
+        shift = word & 31
+        rotated = ((word << shift) | (word >> (32 - shift))) & mask
+        xor ^= word
+        rotations = (rotations + rotated) & mask
+        mix ^= rotated if mix >= word else total ^ word
+        combined = (combined + (word ^ rotations)) & mask
+    return total ^ carry ^ xor, rotations ^ mix ^ combined
+
+
+def rom_problem(path, minimum):
+    """Check the final big-endian ROM without claiming it will boot."""
     try:
+        size = path.stat().st_size
+        if not max(BOOT_OFFSET + BOOT_SIZE, minimum) <= size <= MAX_ROM_SIZE:
+            return "invalid ROM size"
         with path.open("rb") as rom:
-            return rom.read(4) in ROM_MAGIC
-    except OSError:
-        return False
+            prefix = rom.read(BOOT_OFFSET + BOOT_SIZE)
+    except OSError as error:
+        return f"cannot read ROM: {error.strerror}"
+    if len(prefix) != BOOT_OFFSET + BOOT_SIZE or not prefix.startswith(ROM_MAGIC):
+        return "missing big-endian N64 ROM header or boot data"
+    entry, first, second = unpack_from(">I4xII", prefix, 8)
+    physical = entry & 0x1fffffff
+    # This limit assumes an Expansion Pak. The checks do not prove the ROM boots.
+    if entry >> 29 not in (4, 5) or entry % 4 or not 0x31c <= physical <= 7 * BOOT_SIZE:
+        return "invalid ROM startup address"
+    if checksum_6102(prefix[BOOT_OFFSET:]) != (first, second):
+        return "incorrect ROM checksum"
+    return None
 
 
 def run_tool(name, args):
     if name in ("spicy", "makerom"):
         name = "mild"
-    path = rom_destination(name, args)
+    path, minimum = rom_output(name, args)
     before = file_stamp(path)
     command = [Path(os.environ["N64ROM_TEST_BIN"]) / name, *args]
     result = subprocess.run(command, stderr=subprocess.PIPE)
@@ -136,9 +177,10 @@ def run_tool(name, args):
     event = {"status": result.returncode}
     if result.returncode:
         event["error"] = diagnostic(result.stderr.decode(errors="replace"))
-    elif path and file_stamp(path) != before and has_rom_header(path):
+    elif path and path.is_file() and file_stamp(path) != before:
         # Recursive Make can run this wrapper from another directory.
         event["rom"] = str(path)
+        event["minimum"] = minimum
     with Path(os.environ["N64ROM_TEST_TRACE"]).open("a") as trace:
         print(json.dumps(event), file=trace)
     return result.returncode
@@ -224,10 +266,17 @@ def build_demo(directory, specs, cmd, env, log, timeout):
         return ("LINK FAIL" if "undefined reference" in reason else "ROM FAIL"), reason
     if status:
         return "BUILD FAIL", diagnostic(log.read_text(errors="replace"))
-    outputs = dict.fromkeys(event["rom"] for event in events if "rom" in event)
+    outputs = {event["rom"]: event["minimum"] for event in events if "rom" in event}
     # Later recipe steps may delete or overwrite a ROM after the tool succeeds.
-    remaining = [os.path.relpath(path, directory)
-                 for path in outputs if has_rom_header(Path(path))]
+    remaining = []
+    for path, minimum in outputs.items():
+        path = Path(path)
+        if not path.exists():
+            continue
+        name = os.path.relpath(path, directory)
+        if problem := rom_problem(path, minimum):
+            return "ROM FAIL", f"{name}: {problem}"
+        remaining.append(name)
     if remaining:
         return "PASS", ", ".join(remaining)
     if outputs:
@@ -276,7 +325,8 @@ def main():
     total = len(cases)
     width = len(str(total))
     print(color("N64 demo build report", "1;36"))
-    print(f"{total} demo directories  |  {args.timeout}s timeout per demo", flush=True)
+    print(f"{total} demo directories  |  {args.timeout}s timeout per demo")
+    print("PASS checks the ROM file, not whether it boots.", flush=True)
 
     with tempfile.TemporaryDirectory(prefix="n64rom-demos-") as temp, (report_dir / "report.txt").open("w") as report:
         work = Path(temp)

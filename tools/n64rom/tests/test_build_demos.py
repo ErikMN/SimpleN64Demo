@@ -8,7 +8,7 @@ import shutil
 import tempfile
 import unittest
 
-from build_demos import build_demo, tools_for_build
+from build_demos import build_demo, checksum_6102, tools_for_build
 
 
 FAKE_TOOL = """#!/bin/sh
@@ -16,9 +16,12 @@ case "$1" in
     --help) exit 0 ;;
     fail) echo 'n64rom: unsupported test spec' >&2; exit 1 ;;
 esac
-test "$1" = -r || exit 1
-printf '\\200\\067\\022\\100' > "$2.tmp"
-mv "$2.tmp" "$2"
+if [ "$1" = -r ]; then
+    output=$2
+else
+    output=${1#-r}
+fi
+cp "$N64ROM_TEST_FIXTURE" "$output.tmp" && mv "$output.tmp" "$output"
 """
 
 
@@ -35,7 +38,14 @@ class DemoReportTest(unittest.TestCase):
         self.directory.mkdir()
         (self.directory / "spec").touch()
         self.log = work / "build.log"
+        fixture = work / "fixture.n64"
+        data = bytearray(0x101000)
+        data[:4] = bytes.fromhex("80371240")
+        data[8:12] = bytes.fromhex("80000400")
+        data[0x10:0x18] = bytes.fromhex("f8ca4ddc303a4ddc")
+        fixture.write_bytes(data)
         _, self.env = tools_for_build(work, tool, work)
+        self.env["N64ROM_TEST_FIXTURE"] = str(fixture)
 
     def build(self, makefile):
         (self.directory / "Makefile").write_text(makefile)
@@ -56,13 +66,30 @@ class DemoReportTest(unittest.TestCase):
             ("PASS", "nested/demo.n64"),
         )
 
-    def test_does_not_count_a_rom_removed_or_invalidated_by_make(self):
-        for command in ("rm demo.n64", "printf junk > demo.n64"):
-            with self.subTest(command=command):
+    def test_does_not_count_a_rom_removed_by_make(self):
+        self.assertEqual(
+            self.build("all:\n\tmild -r demo.n64 spec\n\trm demo.n64\n"),
+            ("SKIP", "no generated ROM remains after make"),
+        )
+
+    def test_checks_requested_size_for_attached_options(self):
+        self.assertEqual(
+            self.build("all:\n\tmild -rdemo.n64 -s9 spec\n"),
+            ("ROM FAIL", "demo.n64: invalid ROM size"),
+        )
+
+    def test_reports_a_rom_corrupted_after_build(self):
+        for offset, reason in (
+            (0, "missing big-endian N64 ROM header or boot data"),
+            (8, "invalid ROM startup address"),
+            (16, "incorrect ROM checksum"),
+        ):
+            with self.subTest(offset=offset):
                 self.assertEqual(
                     self.build(
-                        f"all:\n\tmild -r demo.n64 spec\n\t{command}\n"),
-                    ("SKIP", "no generated ROM remains after make"),
+                        "all:\n\tmild -r demo.n64 spec\n"
+                        f"\tprintf x | dd of=demo.n64 bs=1 seek={offset} conv=notrunc\n"),
+                    ("ROM FAIL", f"demo.n64: {reason}"),
                 )
 
     def test_does_not_count_an_unrelated_rom(self):
@@ -86,6 +113,13 @@ class DemoReportTest(unittest.TestCase):
                 "all: old.n64\nold.n64: input.o\n\tmild -r old.n64 spec\n"),
             ("PASS", "old.n64"),
         )
+
+
+class ChecksumTest(unittest.TestCase):
+    def test_checksum_matches_ipl3_when_the_first_word_equals_the_seed(self):
+        data = bytearray(1024 * 1024)
+        data[:4] = bytes.fromhex("f8ca4ddc")
+        self.assertEqual(checksum_6102(data), (0x095ed665, 0xd4e40130))
 
 
 if __name__ == "__main__":
