@@ -528,6 +528,51 @@ beginwave name demo include boot endwave
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
+fn fixed_boot_keeps_startup_clear_of_a_buffer_below_it() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write(
+        "spec",
+        r#"
+beginseg name boot flags BOOT OBJECT address 0x80080000 entry boot stack 0x80200000 include boot.o endseg
+beginseg name buffer flags OBJECT address 0x80070000 include buffer.o endseg
+beginwave name demo include boot include buffer endwave
+"#,
+    );
+    for (name, source) in [
+        ("boot", ".text\n.globl boot\nboot:\n .word 0x24020042\n"),
+        ("buffer", ".bss\n.space 0x10000\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    let result = dir.run(
+        env!("CARGO_BIN_EXE_n64rom"),
+        &["build", "-r", "demo.n64", "-e", "demo.elf", "spec"],
+    );
+    assert!(
+        result.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    stdout(result);
+    let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+    assert_eq!(rom[8..12], 0x8000_0400_u32.to_be_bytes());
+    assert_eq!(rom[0x80c00..0x80c04], [0x24, 0x02, 0x00, 0x42]);
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
 fn fixed_boot_at_default_startup_address_keeps_its_address() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);

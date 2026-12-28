@@ -134,8 +134,7 @@ pub fn emit_wave(
         .ok_or_else(|| boot.error("BOOT segment needs a stack directive"))?;
     let stack =
         stack_expression(stack).map_err(|error| boot.error(format_args!("stack: {error}")))?;
-    // IPL3 loads from the header entry address. For a fixed BOOT address, put
-    // startup just before BOOT so an empty gap does not consume the load window.
+    // IPL3 starts loading at the startup address written into the ROM header.
     let startup_address = match boot.segment.placement {
         Some(Placement::Address(address)) => {
             let boot_range = rdram_range(address, 1).ok_or_else(|| {
@@ -148,7 +147,7 @@ pub fn emit_wave(
                     "BOOT address {address:#010x} must be at physical offset {MIN_BOOT_OFFSET:#x} or later to protect the boot parameters and NMI buffer"
                 )));
             }
-            address - STARTUP_SPACE
+            fixed_startup_address(wave.spec, address, boot_range.start)
         }
         _ => STARTUP_ADDRESS,
     };
@@ -343,6 +342,39 @@ pub fn emit_wave(
         raw_assembly,
         sections,
     })
+}
+
+fn fixed_startup_address(spec: &Spec<'_>, address: u32, physical: u32) -> u32 {
+    let default_offset = MIN_BOOT_OFFSET;
+    let default_address = address - physical + default_offset;
+    let default_window = default_offset + STARTUP_SPACE..default_offset + BOOT_LOAD_SIZE;
+    if default_window.contains(&physical) {
+        // A fixed section below BOOT might extend into the space just before it.
+        // Its size is not known until ld runs, so keep the old startup address in
+        // this layout. Check all waves so every linker pass chooses the same address.
+        let earlier_section = spec.blocks.iter().any(|block| {
+            let Some(Placement::Address(start)) = block.segment.placement else {
+                return false;
+            };
+            let Some(range) = rdram_range(start, 1) else {
+                return false;
+            };
+            (default_offset + STARTUP_SPACE..physical).contains(&range.start)
+                && spec.blocks.iter().any(|wave| {
+                    wave.kind == Kind::Wave
+                        && wave
+                            .includes
+                            .iter()
+                            .any(|include| Some(include.name) == block.name)
+                })
+        });
+        if earlier_section {
+            return default_address;
+        }
+    }
+
+    // Otherwise keep startup close to BOOT instead of loading an empty gap.
+    address - STARTUP_SPACE
 }
 
 fn resolve_object_placement(

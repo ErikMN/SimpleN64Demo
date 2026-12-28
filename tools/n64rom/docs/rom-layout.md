@@ -5,6 +5,8 @@ Read this when changing the linker script, startup code, or ROM writer.
 - The 6102 boot code is followed by our startup code at ROM offset `0x1000`.
   Startup loads at `0x80000400` unless the spec gives BOOT a fixed address.
   For fixed BOOT, startup loads just before it so the initial copy does not waste space on a gap.
+  If another fixed segment sits between the default startup and BOOT, keep the default when BOOT
+  is within its load window. That avoids placing startup over a buffer whose size is not yet known.
   The ROM header uses the startup address from the linked ELF.
   The initialized BOOT data has to fit in the initial 1 MiB copy.
   The whole copy must fit in physical RAM without overwriting the boot parameters or the NMI buffer.
