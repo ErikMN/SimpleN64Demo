@@ -31,18 +31,13 @@ Both demos read the controller in port 1 and show button messages and model coor
 
 ### Build inside [Docker](https://docs.docker.com/get-docker/)
 
-From the repo root, build the Docker image once, then build and run the demo:
+From the repo root, run `make docker-build-image` once. Then pick a demo to build and run:
 
-```bash
-make docker-build-image
-make docker-build-demo
-```
+- `make docker-build-libultra-demo` builds `SimpleN64Demo/SimpleN64Demo.n64`.
+- `make docker-build-nusys-demo` builds `SimpleN64DemoNusys/SimpleN64DemoNusys.n64`.
 
-After changing the demo, rerun `make docker-build-demo`. Rebuild the image only if the
-Dockerfile or a file it copies has changed. You do not need `make export-toolchain`.
-
-Choose the demo and emulator in `build.sh`. The default demo writes
-`SimpleN64Demo/SimpleN64Demo.n64`.
+After editing a demo, rerun its target. Rebuild the image only if the Dockerfile
+or a file it copies has changed. You do not need `make export-toolchain`.
 
 If the emulator cannot open a window in Docker, open the ROM in an emulator on the host.
 
@@ -55,12 +50,10 @@ To open a shell in a new container, run `make docker-shell`.
 
 `make export-toolchain` uses Docker to prepare the toolchain and export it to `n64chain/`.
 
-From the repo root:
+From the repo root, run `make export-toolchain` once. Then pick a demo to build and run:
 
-```bash
-make export-toolchain
-make build-demo
-```
+- `make build-libultra-demo` for the libultra demo.
+- `make build-nusys-demo` for the NuSystem demo.
 
 If you already exported the toolchain before it included `n64rom`, run `make export-toolchain` once to add it.
 
@@ -70,7 +63,6 @@ On x86-64 Linux, update Gopher64 in an existing host toolchain without rebuildin
 make update-gopher64
 ```
 
-Once `n64chain/` is in place, just run `make build-demo`. It uses the demo and emulator selected in `build.sh`.
 You do not need `make docker-build-image` for host builds.
 To run Make directly, run these from the repo root in the same terminal:
 
@@ -116,7 +108,7 @@ From the repo root, run:
 source init_n64_env.sh
 ```
 
-Then run your build in the same terminal. `make build-demo` loads this environment for you.
+Then run your build in the same terminal. Both host demo targets load this environment for you.
 If the error persists, check that `libopcodes-2.34.so` is present in `n64chain/`.
 
 ## Upload a ROM to a 64drive

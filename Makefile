@@ -25,22 +25,24 @@ DOCKER_CMD := docker run --rm -it \
 .PHONY: help
 help:
 	@echo "Build inside Docker:"
-	@echo "  Run 'make docker-build-image' first, then 'make docker-build-demo'. No export-toolchain needed."
-	@echo "  docker-build-image : Build or refresh the runnable Docker image"
-	@echo "  docker-build-demo  : Build and run the demo as configured in build.sh"
-	@echo "  docker-shell       : Open a shell in a new container"
+	@echo "  Run 'make docker-build-image' once, then choose a demo below."
+	@echo "  docker-build-image         : Build or refresh the runnable Docker image"
+	@echo "  docker-build-libultra-demo : Build and run the libultra demo"
+	@echo "  docker-build-nusys-demo    : Build and run the NuSystem demo"
+	@echo "  docker-shell               : Open a shell in a new container"
 	@echo
 	@echo "Build on the Linux host:"
-	@echo "  Run 'make export-toolchain' first, then 'make build-demo'. No docker-build-image needed."
-	@echo "  export-toolchain   : Export the toolchain to n64chain/ for host builds"
-	@echo "  update-gopher64    : Update only Gopher64 in the host toolchain"
-	@echo "  build-demo         : Build and run the demo on the host as configured in build.sh"
+	@echo "  Run 'make export-toolchain' once, then choose a demo below."
+	@echo "  export-toolchain           : Export the toolchain to n64chain/ for host builds"
+	@echo "  build-libultra-demo        : Build and run the libultra demo"
+	@echo "  build-nusys-demo           : Build and run the NuSystem demo"
+	@echo "  update-gopher64            : Update only Gopher64 in the host toolchain"
 	@echo
 	@echo "Other targets:"
-	@echo "  docker-list        : List Docker image"
-	@echo "  deps               : [OPTIONAL] Install Linux host dependencies for Debian/Ubuntu/Fedora"
-	@echo "  manual             : Open the online N64 manual"
-	@echo "  clean              : Clean build artifacts"
+	@echo "  docker-list                : List Docker image"
+	@echo "  deps                       : [OPTIONAL] Install Linux host dependencies for Debian/Ubuntu/Fedora"
+	@echo "  manual                     : Open the online N64 manual"
+	@echo "  clean                      : Clean build artifacts"
 
 # Check that Docker is installed:
 .PHONY: checkdocker
@@ -65,10 +67,13 @@ update-gopher64:
 docker-build-image: checkdocker
 	@$(DOCKER) buildx build --target builder --load -t $(DOCKER_IMG) .
 
-# Build the N64 apps using Docker:
-.PHONY: docker-build-demo
-docker-build-demo: checkdocker
-	@$(DOCKER_CMD) $(DOCKER_IMG) ./build.sh
+# Build and run a demo inside Docker:
+.PHONY: docker-build-libultra-demo docker-build-nusys-demo
+docker-build-libultra-demo: checkdocker
+	@$(DOCKER_CMD) $(DOCKER_IMG) ./build.sh libultra
+
+docker-build-nusys-demo: checkdocker
+	@$(DOCKER_CMD) $(DOCKER_IMG) ./build.sh nusys
 
 # Open a shell in a new container:
 .PHONY: docker-shell
@@ -80,10 +85,13 @@ docker-shell: checkdocker
 docker-list: checkdocker
 	@docker image list $(DOCKER_IMG)
 
-# Build and run the demo on the host:
-.PHONY: build-demo
-build-demo:
-	@./build.sh
+# Build and run a demo on the host:
+.PHONY: build-libultra-demo build-nusys-demo
+build-libultra-demo:
+	@./build.sh libultra
+
+build-nusys-demo:
+	@./build.sh nusys
 
 # [OPTIONAL] Install host dependencies:
 .PHONY: deps
