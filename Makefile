@@ -33,6 +33,7 @@ help:
 	@echo "Build on the Linux host:"
 	@echo "  Run 'make export-toolchain' first, then 'make build-demo'. No docker-build-image needed."
 	@echo "  export-toolchain   : Export the toolchain to n64chain/ for host builds"
+	@echo "  update-gopher64    : Update only Gopher64 in the host toolchain"
 	@echo "  build-demo         : Build and run the demo on the host as configured in build.sh"
 	@echo
 	@echo "Other targets:"
@@ -52,6 +53,12 @@ endif
 .PHONY: export-toolchain
 export-toolchain: checkdocker
 	@./export-toolchain.sh
+
+# Update Gopher64 without rebuilding the host toolchain:
+.PHONY: update-gopher64
+update-gopher64:
+	@test -d n64chain/tools/bin || { echo "No host toolchain found. Run 'make export-toolchain' first." >&2; exit 1; }
+	@./tools/install-gopher64.sh n64chain/tools/bin
 
 # Build the runnable Docker image without exporting n64chain:
 .PHONY: docker-build-image

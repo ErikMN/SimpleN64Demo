@@ -46,6 +46,9 @@ Choose the demo and emulator in `build.sh`. The default demo writes
 
 If the emulator cannot open a window in Docker, open the ROM in an emulator on the host.
 
+When the Gopher64 version changes, rerun `make docker-build-image`.
+Docker installs Gopher64 separately, so it can reuse the cached cross-compiler build.
+
 To open a shell in a new container, run `make docker-shell`.
 
 ### Build directly on Linux with a toolchain exported from Docker
@@ -60,6 +63,12 @@ make build-demo
 ```
 
 If you already exported the toolchain before it included `n64rom`, run `make export-toolchain` once to add it.
+
+On x86-64 Linux, update Gopher64 in an existing host toolchain without rebuilding it:
+
+```bash
+make update-gopher64
+```
 
 Once `n64chain/` is in place, just run `make build-demo`. It uses the demo and emulator selected in `build.sh`.
 You do not need `make docker-build-image` for host builds.

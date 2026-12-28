@@ -23,22 +23,20 @@ SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 
 FORCE_REBUILD=0
 INSTALL_N64ROM=1
+INSTALL_GOPHER64=1
 for option in "$@"; do
   case "$option" in
     --rebuild) FORCE_REBUILD=1 ;;
     --without-n64rom) INSTALL_N64ROM=0 ;;
+    --without-gopher64) INSTALL_GOPHER64=0 ;;
     *) echo "Unknown option: $option" >&2; exit 1 ;;
   esac
 done
 
 N64_TOOL_CHAIN="$SCRIPT_DIR/n64chain"
-OS=$(uname)
 
 SDK_URL="https://ultra64.ca/files/software/other/sdks/n64sdk.7z"
 PIF_URL="https://archive.org/download/mame-0.221-roms-merged/aleck64.zip/pifdata.bin"
-
-GOPHER64_VER="1.1.14"
-GOPHER64_URL="https://github.com/gopher64/gopher64/releases/download/v${GOPHER64_VER}/gopher64-linux-x86_64"
 
 build_toolchain() {
   if [ "$FORCE_REBUILD" -eq 0 ] && [ -f "$N64_TOOL_CHAIN/.toolchain_built" ]; then
@@ -122,25 +120,15 @@ setup_emulator() {
     echo "${FMT_RED}*** Failed to download pifdata${FMT_RESET}"
     return 1
   }
-  # Install gopher64 (Linux only):
-  if [ "$OS" = "Linux" ]; then
-    if [ -e "$N64_TOOL_CHAIN/tools/bin/gopher64" ]; then
-      echo "${FMT_YELLOW}*** gopher64 is already installed${FMT_RESET}"
-    else
-      echo "${FMT_GREEN}*** Setup gopher64 emulator${FMT_RESET}"
-      wget -nc -O "$N64_TOOL_CHAIN/tools/bin/gopher64" "$GOPHER64_URL" || {
-        echo "${FMT_RED}*** Failed to download gopher64${FMT_RESET}"
-        return 1
-      }
-      chmod +x "$N64_TOOL_CHAIN/tools/bin/gopher64"
-    fi
-  fi
 }
 
 # Run the setup functions:
 build_toolchain || exit 1
 intall_tools || exit 1
 setup_emulator || exit 1
+if [ "$INSTALL_GOPHER64" -eq 1 ]; then
+  "$SCRIPT_DIR/tools/install-gopher64.sh" "$N64_TOOL_CHAIN/tools/bin"
+fi
 if [ "$INSTALL_N64ROM" -eq 1 ]; then
   "$SCRIPT_DIR/tools/n64rom/install.sh" "$N64_TOOL_CHAIN/tools/bin"
 fi
