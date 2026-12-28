@@ -71,10 +71,11 @@ OSTask tlist = {
 
 Gfx *glistp; // global for test case procs
 
-// global variables
-static float theta = 0.0;
-static int rdp_flag = 0;   // 0:xbus , 1:fifo
-static int do_texture = 0; // use texture
+static float x, y, theta, roll, pitch;
+static float z = -300.0F;
+static float step = 1.0F;
+static int drawSquare;
+static int rdp_flag = 0; // 0:xbus , 1:fifo
 static int draw_buffer = 0;
 
 OSPiHandle *handler;
@@ -109,16 +110,71 @@ idle(void *arg)
     ;
 }
 
+static float
+wrapAngle(float angle)
+{
+  if (angle > 360.0F) {
+    return angle - 360.0F;
+  }
+  if (angle < 0.0F) {
+    return angle + 360.0F;
+  }
+  return angle;
+}
+
+static void
+updateControls(const OSContPad *pad)
+{
+  static u16 lastButtons;
+  u16 buttons = pad->button;
+  // Start and C-down act once per press. The other actions repeat while held.
+  u16 pressed = buttons & ~lastButtons;
+  lastButtons = buttons;
+
+  x = pad->stick_x;
+  y = pad->stick_y;
+  if (pressed & START_BUTTON) {
+    step = -step;
+  }
+  if (buttons & A_BUTTON) {
+    roll = wrapAngle(roll + step);
+  }
+  if (buttons & B_BUTTON) {
+    pitch = wrapAngle(pitch + step);
+  }
+  if (buttons & L_TRIG) {
+    z += step;
+  }
+  if (buttons & R_TRIG) {
+    z -= step;
+  }
+  if (buttons & Z_TRIG) {
+    theta = wrapAngle(theta - step);
+  }
+  if (buttons & U_CBUTTONS) {
+    x = y = theta = roll = pitch = 0.0F;
+    z = -300.0F;
+    drawSquare = 0;
+  }
+  if (pressed & D_CBUTTONS) {
+    drawSquare ^= 1;
+  }
+  if (buttons & L_CBUTTONS) {
+    step = 5.0F;
+  }
+  if (buttons & R_CBUTTONS) {
+    step = 1.0F;
+  }
+}
+
 // This is the main routine of the app.
 static void
 mainproc(void *arg)
 {
   OSTask *tlistp;
   Dynamic *dynamicp;
-  OSContPad **pad;
-  u16 *perspNorm;
+  u16 perspNorm;
   char *staticSegment;
-  int toggle = 0;
 
   osSyncPrintf("Hello World!\n");
 
@@ -142,13 +198,12 @@ mainproc(void *arg)
   // Wait for DMA to finish
   (void)osRecvMesg(&dmaMessageQ, NULL, OS_MESG_BLOCK);
 
-  // initialize the controllers:
-  initControllers(MAXCONTROLLERS);
+  initController();
 
   // Main game loop
   while (1) {
-
-    pad = ReadController(0);
+    OSContPad pad = readController();
+    updateControls(&pad);
 
     // pointers to build the display list.
     tlistp = &tlist;
@@ -156,18 +211,18 @@ mainproc(void *arg)
 
     // Creates a perspective projection matrix
     guPerspective(&dynamicp->projection,           // Pointer to the resulting 4x4 projection matrix
-                  perspNorm,                       // Pointer to the resulting numerical value
+                  &perspNorm,                      // Pointer to the resulting numerical value
                   60.0F,                           // The angle of view in the vertical (y) direction
                   (f32)SCREEN_WD / (f32)SCREEN_HT, // The aspect ratio
                   10.0F,                           // Distance from viewpoint to near clipping plane
                   999.0F,                          // Distance from viewpoint to far clipping plane
                   1.0F);                           // Scale for matrix elements
 
-    // Creates a modeling matrix for rotation around an arbitrary axis
-    guRotate(&dynamicp->rotate, theta, 0.0F, 1.0F, 1.0F); // a, x, y, z
-
-    // Creates a translation modeling matrix
-    guTranslate(&dynamicp->modeling, 0.0F, 0.0F, -300.0F); // x, y, z translation
+    guTranslate(&dynamicp->translate, x, y, 0.0F);
+    guRotate(&dynamicp->rotate, theta, 0.0F, 0.0F, 1.0F);
+    guTranslate(&dynamicp->modeling, 0.0F, 0.0F, z);
+    guRotate(&dynamicp->roll, roll, 1.0F, 0.0F, 0.0F);
+    guRotate(&dynamicp->pitch, pitch, 0.0F, 1.0F, 0.0F);
 
     glistp = dynamicp->glist;
 
@@ -181,13 +236,14 @@ mainproc(void *arg)
     gSPDisplayList(glistp++, clearzbuffer_dl);
     gSPDisplayList(glistp++, clearcfb_dl); // Clear color framebuffer.
 
-    // simple triangle or cube:
-    if (do_texture) {
-      gSPDisplayList(glistp++, textri_dl); // use texture
-    } else {
-      gSPDisplayList(glistp++, shade_cube_dl);
-      // gSPDisplayList(glistp++, shadetri_simple_dl);
-    }
+    gSPPerspNormalize(glistp++, perspNorm);
+    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->projection), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
+    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->translate), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->rotate), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->modeling), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->roll), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->pitch), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+    gSPDisplayList(glistp++, drawSquare ? shadetri_simple_dl : shade_cube_dl);
 
     gDPFullSync(glistp++);
     gSPEndDisplayList(glistp++);
@@ -226,17 +282,5 @@ mainproc(void *arg)
     // Wait for Vertical retrace to finish swap buffers
     (void)osRecvMesg(&retraceMessageQ, NULL, OS_MESG_BLOCK);
     draw_buffer ^= 1;
-
-    // theta += 1.0F;
-
-    if (theta == 300 || theta == -300) {
-      toggle ^= 1;
-    }
-
-    if (toggle) {
-      theta += 1.0F;
-    } else {
-      theta -= 1.0F;
-    }
   }
 }

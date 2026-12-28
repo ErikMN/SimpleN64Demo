@@ -15,6 +15,13 @@ Includes a script for automatically setting up the N64 SDK on modern Linux distr
 
 <img src="img/screenshot1.png" width="400" alt="N64 demo"/>
 
+Both demos read the controller in port 1:
+
+- **Stick:** move the model. **A / B:** roll or pitch it. **Z:** spin it.
+- **L / R:** bring the model closer or move it farther away. **Start:** reverse rotation and zoom directions.
+- **C-down:** switch between cube and square. **C-up:** reset the model and its position.
+- **C-left / C-right:** set fast or normal speed.
+
 ## 🔨 Setup toolchain and SDK
 
 ### Build inside [Docker](https://docs.docker.com/get-docker/)

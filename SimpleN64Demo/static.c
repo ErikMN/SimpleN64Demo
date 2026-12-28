@@ -85,9 +85,6 @@ static Vtx shade_tri_vtx[] = {
 // clang-format on
 
 Gfx shadetri_simple_dl[] = {
-  gsSPMatrix(OS_K0_TO_PHYSICAL(&(dynamic.projection)), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH),
-  gsSPMatrix(OS_K0_TO_PHYSICAL(&(dynamic.modeling)), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH),
-  gsSPMatrix(OS_K0_TO_PHYSICAL(&(dynamic.rotate)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH),
   /*
    * Setup display modes antialiased in 1 cycle
    */
@@ -155,9 +152,6 @@ static Vtx shade_cube_vtx[] = {
 
 // shaded triangle display list
 Gfx shade_cube_dl[] = {
-  gsSPMatrix(OS_K0_TO_PHYSICAL(&(dynamic.projection)), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH),
-  gsSPMatrix(OS_K0_TO_PHYSICAL(&(dynamic.modeling)), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH),
-  gsSPMatrix(OS_K0_TO_PHYSICAL(&(dynamic.rotate)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH),
 
   // Setup display modes antialiased in 1 cycle
   gsDPPipeSync(),

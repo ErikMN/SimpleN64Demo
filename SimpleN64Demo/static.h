@@ -25,8 +25,11 @@
  */
 typedef struct {
   Mtx projection;
+  Mtx translate;
   Mtx modeling;
   Mtx rotate;
+  Mtx roll;
+  Mtx pitch;
   Gfx glist[GLIST_LEN];
 } Dynamic;
 

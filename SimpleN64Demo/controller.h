@@ -1,9 +1,9 @@
-#ifndef _CONTROLLER_INCLD
-#define _CONTROLLER_INCLD
+#ifndef SIMPLE_N64_DEMO_CONTROLLER_H
+#define SIMPLE_N64_DEMO_CONTROLLER_H
 
-extern int numControllers;
+#include <ultra64.h>
 
-extern int initControllers(int maxcontrollers);
-extern OSContPad **ReadController(int oneshot);
+void initController(void);
+OSContPad readController(void);
 
-#endif /* _CONTROLLER_INCLD */
+#endif
