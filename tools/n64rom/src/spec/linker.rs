@@ -6,10 +6,12 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::{Block, Kind, Placement, Spec, number};
-use crate::elf::{MAX_RDRAM, OutputSection};
+use crate::elf::{MAX_RDRAM, OutputSection, rdram_range};
 
 const STARTUP_ADDRESS: u32 = 0x8000_0400;
 const BOOT_LOAD_SIZE: u32 = 1024 * 1024;
+// IPL3 writes boot parameters at physical 0x300 through 0x31b before jumping to startup.
+const BOOT_PARAMETERS_END: u32 = 0x31c;
 const STARTUP_SPACE: u32 = 64;
 const ROM_START: usize = crate::rom::CODE_START;
 
@@ -145,6 +147,17 @@ pub fn emit_wave(
         }
         _ => STARTUP_ADDRESS,
     };
+
+    let load_range = rdram_range(startup_address, BOOT_LOAD_SIZE).ok_or_else(|| {
+        boot.placement_error(format_args!(
+            "initial 1 MiB ROM load at {startup_address:#010x} does not fit in RDRAM"
+        ))
+    })?;
+    if load_range.start < BOOT_PARAMETERS_END {
+        return Err(boot.placement_error(format_args!(
+            "initial ROM load at {startup_address:#010x} overlaps the boot parameters"
+        )));
+    }
 
     let mut script = format!(
         "ENTRY(_start)\n\nSECTIONS\n{{\n\

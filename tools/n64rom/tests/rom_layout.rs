@@ -355,6 +355,45 @@ beginwave name "after.elf" include "boot" include "second" include "asset" endwa
 }
 
 #[test]
+fn checks_the_full_boot_transfer_in_physical_ram() {
+    let dir = Fixture::new();
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    for (address, expected_error) in [
+        ("0x80000400", None),
+        ("0xa0000400", None),
+        ("0x80700040", None),
+        ("0xa0700040", None),
+        ("0x80700050", Some("does not fit in RDRAM")),
+        ("0x80780000", Some("does not fit in RDRAM")),
+        ("0xa0000340", Some("overlaps the boot parameters")),
+    ] {
+        dir.write(
+            "spec",
+            format!(
+                "beginseg name boot flags BOOT OBJECT address {address} entry boot stack 0x80020000 include boot.o endseg\n                 beginwave name demo include boot endwave"
+            ),
+        );
+        let result = dir.run(tool, &["emit-linker-script", "spec"]);
+        match expected_error {
+            Some(message) => {
+                let error = String::from_utf8_lossy(&result.stderr);
+                assert!(
+                    !result.status.success() && result.stdout.is_empty(),
+                    "{address}"
+                );
+                assert!(
+                    error.contains("spec:1: segment \"boot\"") && error.contains(message),
+                    "{error}"
+                );
+            }
+            None => {
+                stdout(result);
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
 fn fixed_boot_at_default_startup_address_keeps_its_address() {
     let dir = Fixture::new();

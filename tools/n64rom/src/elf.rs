@@ -102,12 +102,16 @@ pub fn validate(elf: &[u8], expected: &[OutputSection], overlap: RamOverlap) -> 
 }
 
 fn memory_range(start: u32, size: u32, slot: Option<u32>) -> Option<Range<u32>> {
-    let end = start.checked_add(size)?;
     if let Some(slot) = slot {
+        let end = start.checked_add(size)?;
         // A numbered segment, including one placed with after, must stay in its assigned slot.
         return (start >> 24 == slot && (end - 1) >> 24 == slot).then_some(start..end);
     }
+    rdram_range(start, size)
+}
 
+pub(crate) fn rdram_range(start: u32, size: u32) -> Option<Range<u32>> {
+    let end = start.checked_add(size)?;
     // IMPORTANT: KSEG0 and KSEG1 are cached and uncached views of the same memory.
     // Compare physical offsets so overlap checks catch aliases too.
     let base = match start {
