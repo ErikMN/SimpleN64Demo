@@ -32,38 +32,16 @@ pub fn validate(
     expected: &[OutputSection],
     overlap: RamOverlap,
 ) -> Result<bool, String> {
-    let bad_header = "invalid ELF32 MIPS section table";
-    if elf.get(..7) != Some(b"\x7fELF\x01\x02\x01") || field16(elf, 18)? != 8 {
-        return Err("expected a big-endian ELF32 MIPS executable".into());
-    }
-    let table = field32(elf, 32)? as usize;
-    let entry_size = field16(elf, 46)? as usize;
-    let count = field16(elf, 48)? as usize;
-    let name_table_index = field16(elf, 50)? as usize;
-    if entry_size != SECTION_HEADER_SIZE || count == 0 || name_table_index >= count {
-        return Err(bad_header.into());
-    }
-    let headers = slice(elf, table, count * SECTION_HEADER_SIZE)?;
-    let names = &headers[name_table_index * entry_size..][..entry_size];
-    let names = slice(
-        elf,
-        field32(names, 16)? as usize,
-        field32(names, 20)? as usize,
-    )?;
-
+    let (headers, names) = section_table(elf)?;
     let mut ranges: Vec<(&str, Range<u32>)> = Vec::new();
     let mut startup_overlaps = false;
-    for header in headers.chunks_exact(entry_size) {
+    for header in headers.as_chunks::<SECTION_HEADER_SIZE>().0 {
         let flags = field32(header, 8)?;
         let size = field32(header, 20)?;
         if flags & SHF_ALLOC == 0 || size == 0 {
             continue;
         }
-        let name = names
-            .get(field32(header, 0)? as usize..)
-            .ok_or(bad_header)?;
-        let end = name.iter().position(|&byte| byte == 0).ok_or(bad_header)?;
-        let name = std::str::from_utf8(&name[..end]).map_err(|_| bad_header)?;
+        let name = section_name(header, names)?;
         let section = expected
             .iter()
             .find(|section| section.name == name)
@@ -109,6 +87,59 @@ pub fn validate(
         ranges.push((name, range));
     }
     Ok(startup_overlaps)
+}
+
+fn section_table(elf: &[u8]) -> Result<(&[u8], &[u8]), String> {
+    let bad_header = "invalid ELF32 MIPS section table";
+    if elf.get(..7) != Some(b"\x7fELF\x01\x02\x01") || field16(elf, 18)? != 8 {
+        return Err("expected a big-endian ELF32 MIPS executable".into());
+    }
+    let table = field32(elf, 32)? as usize;
+    let entry_size = field16(elf, 46)? as usize;
+    let count = field16(elf, 48)? as usize;
+    let name_table_index = field16(elf, 50)? as usize;
+    if entry_size != SECTION_HEADER_SIZE || count == 0 || name_table_index >= count {
+        return Err(bad_header.into());
+    }
+    let headers = slice(elf, table, count * SECTION_HEADER_SIZE)?;
+    let names = &headers[name_table_index * entry_size..][..entry_size];
+    let names = slice(
+        elf,
+        field32(names, 16)? as usize,
+        field32(names, 20)? as usize,
+    )?;
+
+    Ok((headers, names))
+}
+
+fn section_name<'a>(header: &[u8], names: &'a [u8]) -> Result<&'a str, String> {
+    let bad_header = "invalid ELF32 MIPS section table";
+    let name = names
+        .get(field32(header, 0)? as usize..)
+        .ok_or(bad_header)?;
+    let end = name.iter().position(|&byte| byte == 0).ok_or(bad_header)?;
+    std::str::from_utf8(&name[..end]).map_err(|_| bad_header.into())
+}
+
+// Only claim an object has no matching bytes when its section table can be read.
+// Unrecognized formats are left to the linker without changing their alignment.
+pub fn initialized_sections_are_empty(elf: &[u8], prefixes: &[&str]) -> Result<bool, String> {
+    let (headers, names) = section_table(elf)?;
+    for header in headers.as_chunks::<SECTION_HEADER_SIZE>().0 {
+        if field32(header, 20)? == 0 {
+            continue;
+        }
+        let name = section_name(header, names)?;
+        if prefixes.iter().any(|prefix| {
+            name == *prefix
+                || name
+                    .strip_prefix(prefix)
+                    .is_some_and(|suffix| suffix.starts_with('.'))
+        }) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn memory_range(start: u32, size: u32, slot: Option<u32>) -> Option<Range<u32>> {

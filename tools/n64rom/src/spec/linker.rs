@@ -14,6 +14,7 @@ const BOOT_LOAD_SIZE: u32 = 1024 * 1024;
 const MIN_BOOT_OFFSET: u32 = 0x400;
 const STARTUP_SPACE: u32 = 64;
 const ROM_START: usize = crate::rom::CODE_START;
+const INITIALIZED_SECTIONS: [&str; 4] = [".text", ".data", ".rodata", ".sdata"];
 
 pub fn emit(spec: &Spec<'_>, root: Option<&str>) -> Result<Layout, String> {
     const RAW_OBJECT: &str = "raw.o";
@@ -129,6 +130,7 @@ pub fn emit_with_startup(
         raw_object,
         None,
         StartupPlacement::Compact,
+        false,
     )
 }
 
@@ -139,6 +141,7 @@ pub fn emit_wave(
     raw_object: &str,
     rom: Option<&WaveRom<'_>>,
     placement: StartupPlacement,
+    inspect_inputs: bool,
 ) -> Result<Layout, String> {
     if let Some(block) = wave
         .spec
@@ -304,7 +307,16 @@ pub fn emit_wave(
                 writeln!(script, "  _rom = ALIGN(_rom, {align});").unwrap();
             }
         }
-        write_segment(&mut script, name, &address_expression, &inputs);
+        let ram_only = !is_boot
+            && inspect_inputs
+            && inputs.iter().all(|input| {
+                crate::rom::read_limited(Path::new(input), 2 * crate::rom::MAX_SIZE)
+                    .and_then(|object| {
+                        crate::elf::initialized_sections_are_empty(&object, &INITIALIZED_SECTIONS)
+                    })
+                    .unwrap_or(false)
+            });
+        write_segment(&mut script, name, &address_expression, &inputs, ram_only);
         write_size_limit(&mut script, name, "", block.segment.maxsize);
         placed_object_slots.insert(name, rsp_slot);
         sections.push(OutputSection {
@@ -562,12 +574,21 @@ fn object_path(path: &str, root: Option<&str>) -> Result<String, String> {
     Ok(path)
 }
 
-fn write_segment(script: &mut String, name: &str, address: &str, inputs: &[String]) {
+fn write_segment(
+    script: &mut String,
+    name: &str,
+    address: &str,
+    inputs: &[String],
+    ram_only: bool,
+) {
     let sym = format!("_{name}Segment");
     let section = format!(".n64.{name}");
+    // An empty input can still make ld insert alignment bytes. Override alignment
+    // only when there are no initialized bytes, and never override BSS alignment.
+    let subalign = if ram_only { " SUBALIGN(1)" } else { "" };
     writeln!(
         script,
-        "\n  {sym}RomStart = _rom;\n  {section} {address} : AT(_rom)\n  {{"
+        "\n  {sym}RomStart = _rom;\n  {section} {address} : AT(_rom){subalign}\n  {{"
     )
     .unwrap();
     writeln!(script, "    {sym}Start = .;\n    {sym}TextStart = .;").unwrap();

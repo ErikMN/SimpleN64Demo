@@ -585,6 +585,70 @@ fn trailing_bss_does_not_extend_the_rom_payload() {
 }
 
 #[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn empty_aligned_input_sections_do_not_add_initialized_rom_bytes() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write("boot.s", ".text\n.globl boot\nboot:\n .word _RomEnd\n");
+    dir.write("tail.bin", [0x5a; 4]);
+    let spec = concat!(
+        "beginseg name boot flags BOOT OBJECT entry boot stack 0x80020000 include boot.o endseg\n",
+        "beginseg name tail flags RAW include tail.bin endseg\n",
+        "beginseg name buffer flags OBJECT address 0x80200010 include buffer.o endseg\n",
+        "beginwave name first.elf include boot include tail include buffer endwave\n",
+    );
+    let assemble = |name| {
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ))
+    };
+    assemble("boot");
+    let build = |spec: &str, buffer: &str| {
+        dir.write("spec", spec);
+        dir.write("buffer.s", buffer);
+        assemble("buffer");
+        stdout(dir.run(
+            env!("CARGO_BIN_EXE_n64rom"),
+            &[
+                "build", "-s", "9", "-r", "demo.n64", "-e", "demo.elf", "spec",
+            ],
+        ));
+        let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+        let symbols = stdout(dir.run("mips64-elf-nm", &["-P", "demo.elf"]));
+        (rom, symbols)
+    };
+    let two_waves =
+        format!("{spec}beginwave name second.elf include boot include tail include buffer endwave");
+    let (reference, _) = build(spec, ".bss\n.space 16\n");
+    for spec in [spec, two_waves.as_str()] {
+        let (rom, symbols) = build(spec, ".data\n.balign 64\n.bss\n.space 16\n");
+        assert!(symbols.contains("_RomEnd A 1054 "), "{symbols}");
+        assert!(symbols.contains("_bufferSegmentBssSize A 10 "), "{symbols}");
+        assert!(rom[0x1054..].iter().all(|&byte| byte == 0xff));
+        assert_eq!(rom, reference);
+    }
+
+    let (rom, symbols) = build(
+        spec,
+        ".data\n.balign 64\n.word 0x10203040\n.bss\n.space 16\n",
+    );
+    // Real data still starts at the input's requested alignment, 48 bytes past its segment start.
+    assert!(
+        symbols.contains("_bufferSegmentRomStart A 1060 "),
+        "{symbols}"
+    );
+    assert_eq!(&rom[0x1090..0x1094], &[0x10, 0x20, 0x30, 0x40]);
+}
+
+#[test]
 fn checks_the_full_boot_transfer_in_physical_ram() {
     let dir = Fixture::new();
     let tool = env!("CARGO_BIN_EXE_n64rom");

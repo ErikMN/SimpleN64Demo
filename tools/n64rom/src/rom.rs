@@ -250,8 +250,15 @@ impl LinkTools<'_> {
         let raw_object = self.directory.join("raw.o");
         let startup_name = startup.to_str().ok_or("startup path is not UTF-8")?;
         let raw_name = raw_object.to_str().ok_or("RAW object path is not UTF-8")?;
-        let layout =
-            spec::linker::emit_wave(wave, self.root, startup_name, raw_name, rom, self.startup)?;
+        let layout = spec::linker::emit_wave(
+            wave,
+            self.root,
+            startup_name,
+            raw_name,
+            rom,
+            self.startup,
+            true,
+        )?;
         write(&script, layout.script.as_bytes())?;
         if !startup.exists() {
             assemble(&self.directory.join("startup.s"), &startup, crate::STARTUP)?;
@@ -428,7 +435,7 @@ fn run(command: &mut Command) -> Result<(), String> {
     }
 }
 
-fn read_limited(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn read_limited(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut bytes = Vec::new();
