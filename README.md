@@ -1,12 +1,17 @@
-# SimpleN64Demo <img src="img/n64.svg" width="32" alt="N64 logo"/>
+# SimpleN64Demo <img src="img/n64.svg" width="32" alt="N64 logo"/> <img src="img/linux-tux.svg" width="32" alt="Tux logo"/>
 
 > **⚠️ IMPORTANT:** These demo applications are **not affiliated** with Nintendo. ⚠️</br>
 > **THEY ARE FOR EDUCATIONAL PURPOSES ONLY.**
 
 ## What is this?
 
-A simple Nintendo 64 application using Nintendo libraries. </br>
-Includes a script for automatically setting up the N64 SDK on modern Linux distributions.
+Set up a **Nintendo 64** development toolchain on modern Linux and build two playable demos,
+one with **libultra** and one with **NuSystem**.
+
+Both demos use **[`n64rom`](tools/n64rom/README.md)**, a modern ROM builder for existing Nintendo SDK spec files.</br>
+It provides `mild` and `makemask` commands for existing SDK Makefiles.</br>
+The [SDK demo example](tools/n64rom/README.md#try-an-sdk-makefile) shows how to select the Linux compiler and linker
+and pass the required compiler flags without editing the Makefile.
 
 ```text
 ├── SimpleN64Demo       // Demo using libultra

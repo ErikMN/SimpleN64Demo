@@ -76,10 +76,20 @@ Pass `-o` to either command for intentional overlays that share RAM but are load
 The `makemask` entry point updates the checksums in an existing big-endian ROM that uses the installed `boot.6102`.
 It does not replace the boot code. New ROMs from `n64rom` already have these checksums.
 
-Builds support OBJECT and RAW segments. A multi-wave spec produces one ROM and a separate ELF
-for each wave, using the wave names as filenames beside the `-e` file.
+## Compatibility
+
+`n64rom` supports OBJECT and RAW segments. A multi-wave spec produces one ROM and a separate ELF for each wave.
+The wave names become filenames beside the `-e` file.
 The `-e` file is a copy of the first wave's ELF. All waves must share the same BOOT segment.
 64DD and some legacy options are not supported.
+
+On an SDK copy adapted for Linux, `n64rom` and the original MILD and MAKEMASK built 84 ROM pairs.
+Each pair used the same compiled objects and boot code, and both ROMs passed checksum verification.
+The ROMs were not byte-for-byte identical.
+
+Both optimized project demos booted and responded to controls on a PAL N64 using a 64drive.
+A separate test build also played audio on that console.
+Clean rendering and multi-wave behavior still need to be checked on hardware.
 
 ## Inspect the build inputs
 
@@ -127,6 +137,7 @@ Run the demo runner’s Python unit tests from the repo root:
 ```sh
 python3 -m unittest discover -s tools/n64rom/tests
 ```
+
 Use `install` after changing the tool to update an existing host export.
 
 To run the ROM layout tests, load the exported toolchain so the assembler can find its shared libraries.
