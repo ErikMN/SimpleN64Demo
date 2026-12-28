@@ -129,7 +129,7 @@ def rom_output(name, args):
 def file_stamp(path):
     if path and path.is_file():
         stat = path.stat()
-        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+        return stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size
     return None
 
 
@@ -151,7 +151,7 @@ def checksum_6102(data):
     return total ^ carry ^ xor, rotations ^ mix ^ combined
 
 
-def rom_problem(path, minimum, boot, elf_path):
+def rom_problem(path, minimum, boot, expected_entry):
     """Check the final big-endian ROM without claiming it will boot."""
     try:
         size = path.stat().st_size
@@ -172,18 +172,18 @@ def rom_problem(path, minimum, boot, elf_path):
         return "invalid ROM startup address"
     if checksum_6102(prefix[BOOT_OFFSET:]) != (first, second):
         return "incorrect ROM checksum"
-    if elf_path and elf_path.exists():
-        try:
-            with elf_path.open("rb") as elf:
-                header = elf.read(28)
-        except OSError as error:
-            return f"cannot read ELF: {error.strerror}"
-        if (len(header) != 28 or not header.startswith(bytes.fromhex("7f454c46010201"))
-                or unpack_from(">H", header, 18)[0] != 8):
-            return "invalid MIPS ELF header"
-        if unpack_from(">I", header, 24)[0] != entry:
-            return "ROM startup address does not match the linked ELF"
+    if expected_entry is not None and entry != expected_entry:
+        return "ROM startup address does not match the linked ELF"
     return None
+
+
+def elf_entry(path):
+    with path.open("rb") as elf:
+        header = elf.read(28)
+    if (len(header) != 28 or not header.startswith(bytes.fromhex("7f454c46010201"))
+            or unpack_from(">H", header, 18)[0] != 8):
+        raise ValueError("invalid MIPS ELF header")
+    return unpack_from(">I", header, 24)[0]
 
 
 def run_tool(name, args):
@@ -191,6 +191,7 @@ def run_tool(name, args):
         name = "mild"
     path, elf_path, minimum = rom_output(name, args)
     before = file_stamp(path)
+    elf_before = file_stamp(elf_path)
     command = [Path(os.environ["N64ROM_TEST_BIN"]) / name, *args]
     result = subprocess.run(command, stderr=subprocess.PIPE)
     sys.stderr.buffer.write(result.stderr)
@@ -203,8 +204,16 @@ def run_tool(name, args):
         # Recursive Make can run this wrapper from another directory.
         event["rom"] = str(path)
         event["minimum"] = minimum
-        if elf_path:
-            event["elf"] = str(elf_path)
+        elf_after = file_stamp(elf_path)
+        if elf_after and elf_after != elf_before:
+            # A later invocation can reuse the same ELF name. Save the entry
+            # while the ELF still belongs to the ROM we just built.
+            try:
+                event["entry"] = elf_entry(elf_path)
+                event["elf"] = str(elf_path)
+                event["elf_id"] = list(elf_after[:2])
+            except (OSError, ValueError) as error:
+                event["elf_error"] = str(error)
     with Path(os.environ["N64ROM_TEST_TRACE"]).open("a") as trace:
         print(json.dumps(event), file=trace)
     return result.returncode
@@ -306,9 +315,21 @@ def build_demo(directory, specs, cmd, env, log, timeout):
         if not path.exists():
             continue
         name = os.path.relpath(path, directory)
-        elf_path = Path(event["elf"]) if "elf" in event else None
-        if problem := rom_problem(path, event["minimum"], boot, elf_path):
+        if problem := event.get("elf_error"):
             return "ROM FAIL", f"{name}: {problem}"
+        entry = event.get("entry")
+        if problem := rom_problem(path, event["minimum"], boot, entry):
+            return "ROM FAIL", f"{name}: {problem}"
+        if "elf" in event:
+            elf_path = Path(event["elf"])
+            stamp = file_stamp(elf_path)
+            if stamp and list(stamp[:2]) == event["elf_id"]:
+                # If this is still the ELF from that invocation, check it too.
+                try:
+                    if elf_entry(elf_path) != entry:
+                        return "ROM FAIL", f"{name}: linked ELF startup address changed after build"
+                except (OSError, ValueError) as error:
+                    return "ROM FAIL", f"{name}: {error}"
         remaining.append(name)
     if remaining:
         return "PASS", ", ".join(remaining)

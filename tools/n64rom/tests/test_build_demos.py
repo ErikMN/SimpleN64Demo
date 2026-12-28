@@ -21,7 +21,8 @@ if [ "$1" = -r ]; then
 else
     output=${1#-r}
 fi
-cp "$N64ROM_TEST_FIXTURE" "$output.tmp" && mv "$output.tmp" "$output" && cp "$N64ROM_TEST_ELF" rom.out
+cp "$N64ROM_TEST_FIXTURE" "$output.tmp" && mv "$output.tmp" "$output"
+cp "$N64ROM_TEST_ELF" rom.out.tmp && mv rom.out.tmp rom.out
 """
 
 
@@ -101,6 +102,32 @@ class DemoReportTest(unittest.TestCase):
                         f"\tprintf x | dd of=demo.n64 bs=1 seek={offset} conv=notrunc\n"),
                     ("ROM FAIL", f"demo.n64: {reason}"),
                 )
+
+    def test_roms_keep_their_own_elf_entries_when_names_are_reused(self):
+        fixture = Path(self.env["N64ROM_TEST_FIXTURE"])
+        elf = Path(self.env["N64ROM_TEST_ELF"])
+        other_rom = fixture.with_name("second.n64")
+        other_elf = elf.with_name("second.elf")
+        rom_data = bytearray(fixture.read_bytes())
+        elf_data = bytearray(elf.read_bytes())
+        rom_data[8:12] = elf_data[24:28] = bytes.fromhex("80002000")
+        other_rom.write_bytes(rom_data)
+        other_elf.write_bytes(elf_data)
+        self.assertEqual(
+            self.build(
+                "all:\n\tmild -r first.n64 spec\n"
+                f"\tN64ROM_TEST_FIXTURE={other_rom} N64ROM_TEST_ELF={other_elf}"
+                " mild -r second.n64 spec\n"),
+            ("PASS", "first.n64, second.n64"),
+        )
+
+    def test_reports_a_surviving_elf_changed_in_place(self):
+        self.assertEqual(
+            self.build(
+                "all:\n\tmild -r demo.n64 spec\n"
+                "\tprintf x | dd of=rom.out bs=1 seek=26 conv=notrunc\n"),
+            ("ROM FAIL", "demo.n64: linked ELF startup address changed after build"),
+        )
 
     def test_does_not_count_an_unrelated_rom(self):
         (self.directory / "source.bin").write_bytes(bytes.fromhex("80371240"))
