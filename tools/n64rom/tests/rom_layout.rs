@@ -178,15 +178,15 @@ fn overlays_share_ram_but_keep_distinct_rom_bytes() {
         "spec",
         r#"
 beginseg name "boot" flags BOOT OBJECT entry boot stack 0x80020000 include "boot.o" endseg
-beginseg name "first" flags OBJECT after "boot" align 32 include "first.o" endseg
-beginseg name "second" flags OBJECT after "boot" align 32 include "second.o" endseg
+beginseg name "first" flags OBJECT address 0x80100000 include "first.o" endseg
+beginseg name "second" flags OBJECT address 0x80108000 include "second.o" endseg
 beginwave name "demo" include "boot" include "first" include "second" endwave
 "#,
     );
     for (name, source) in [
         ("boot", ".text\n.globl boot\nboot:\n nop\n"),
-        ("first", ".data\n.word 0x11223344\n"),
-        ("second", ".data\n.word 0x55667788\n"),
+        ("first", ".data\n.word 0x11223344\n.space 0xfffc\n"),
+        ("second", ".data\n.word 0x55667788\n.space 0xfffc\n"),
     ] {
         dir.write(&format!("{name}.s"), source);
         stdout(dir.run(
@@ -222,7 +222,10 @@ beginwave name "demo" include "boot" include "first" include "second" endwave
             .unwrap();
         usize::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
     };
-    assert_eq!(symbol("_firstSegmentStart"), symbol("_secondSegmentStart"));
+    assert_eq!(
+        symbol("_secondSegmentStart") - symbol("_firstSegmentStart"),
+        0x8000
+    );
     let first = symbol("_firstSegmentRomStart");
     let second = symbol("_secondSegmentRomStart");
     assert!(second >= symbol("_firstSegmentRomEnd"));
@@ -232,12 +235,58 @@ beginwave name "demo" include "boot" include "first" include "second" endwave
     for (command, prefix) in [
         (tool, &["build", "-o"][..]),
         (mild.to_str().unwrap(), &["-o"][..]),
+        (mild.to_str().unwrap(), &["-w"][..]),
     ] {
         let result = dir.run(command, &[prefix, &build].concat());
         assert!(!String::from_utf8_lossy(&result.stderr).contains("memory overlap"));
         stdout(result);
         assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
     }
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn linker_script_rejects_rom_overlap_when_ld_overlap_checks_are_disabled() {
+    let dir = Fixture::new();
+    dir.write("spec", SPEC);
+    let script = stdout(dir.run(
+        env!("CARGO_BIN_EXE_n64rom"),
+        &["emit-linker-script", "spec"],
+    ));
+    let script = script.replace(
+        "_objectSegmentRomStart = _rom;",
+        "_rom = 0x1000;\n  _objectSegmentRomStart = _rom;",
+    );
+    assert!(script.contains("_rom = 0x1000;\n  _objectSegmentRomStart"));
+    dir.write("link.ld", script);
+    for (name, source) in [
+        ("startup", ".text\n.globl _start\n_start:\n nop\n"),
+        ("boot", ".text\n.globl boot\nboot:\n nop\n"),
+        ("data", ".data\n.word 1\n"),
+        (
+            "raw",
+            ".section .n64raw.repeat\n.word 2\n.section .n64raw.asset\n.word 3\n",
+        ),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    let result = dir.run(
+        "mips64-elf-ld",
+        &["--no-check-sections", "-T", "link.ld", "-o", "demo.elf"],
+    );
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("object overlaps earlier ROM data"));
 }
 
 #[test]

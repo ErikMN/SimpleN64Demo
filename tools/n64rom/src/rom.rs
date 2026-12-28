@@ -14,7 +14,7 @@ use crate::{elf, output, scratch::Scratch, spec};
 pub const CODE_START: usize = 0x1000;
 const IPL3_START: usize = 0x40;
 const CHECKSUM_END: usize = CODE_START + 0x100000;
-const MAX_SIZE: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_SIZE: usize = 64 * 1024 * 1024;
 // MILD measures cartridge capacity in units of 2^20 bits.
 const BYTES_PER_MEGABIT: usize = 128 * 1024;
 
@@ -231,7 +231,8 @@ impl LinkTools<'_> {
             linker.arg("-M");
         }
         run(linker
-            .args(["--fatal-warnings", "-G", "0", "-T"])
+            // RAM overlap is a spec policy. The generated script still checks ROM ranges.
+            .args(["--fatal-warnings", "--no-check-sections", "-G", "0", "-T"])
             .arg(&script)
             .arg("-o")
             .arg(&elf))?;

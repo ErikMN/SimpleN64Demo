@@ -327,6 +327,7 @@ pub fn emit_wave(
     }
     // Old SDK objects can cause modern GDB to crash on the merged ECOFF table.
     // The mixed address-range index is invalid too. Keep DWARF source data and symbols.
+    check_rom_sections(&mut script, segments, rom);
     // A final multi-wave link must see the end of the whole ROM, not just this wave.
     if let Some(end) = rom.and_then(|rom| rom.rom_end) {
         writeln!(script, "  _RomEnd = 0x{end:08x};").unwrap();
@@ -550,6 +551,29 @@ fn write_segment(script: &mut String, name: &str, address: &str, inputs: &[Strin
         script,
         "    . = ALIGN(16);\n    {sym}BssEnd = .;\n    {sym}End = .;\n  }}\n  {sym}BssSize = {sym}BssEnd - {sym}BssStart;"
     ).unwrap();
+}
+
+fn check_rom_sections(script: &mut String, segments: &[&Block<'_>], rom: Option<&WaveRom<'_>>) {
+    let mut names: Vec<_> = segments.iter().map(|block| block.name.unwrap()).collect();
+    if let Some(rom) = rom {
+        // A shared segment can appear out of ROM order in a wave's final link.
+        names.sort_by_key(|name| rom.rom_offsets.get(name).copied());
+    }
+    script.push_str("  _n64romUsedEnd0 = _RomStart + SIZEOF(.startup);\n");
+    for (index, name) in names.into_iter().enumerate() {
+        let start = format!("_{name}SegmentRomStart");
+        let end = format!("_{name}SegmentRomEnd");
+        let previous = format!("_n64romUsedEnd{index}");
+        let used_end = format!("_n64romUsedEnd{}", index + 1);
+        writeln!(
+            script,
+            "  ASSERT({start} >= _RomStart && {end} >= {start} && {end} <= 0x{:x}, \"{name} has an invalid ROM range\")\n\
+             \x20 ASSERT({start} == {end} || {start} >= {previous}, \"{name} overlaps earlier ROM data\")\n\
+             \x20 {used_end} = MAX({previous}, {end});",
+            crate::rom::MAX_SIZE,
+        )
+        .unwrap();
+    }
 }
 
 fn write_raw(
