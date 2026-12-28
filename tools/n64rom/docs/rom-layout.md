@@ -13,6 +13,7 @@ Read this when changing the linker script, startup code, or ROM writer.
   The first link measures segment sizes and RAM addresses. The second uses a common set of ROM offsets,
   assigned in order of first appearance. Shared segments must have the same RAM layout and ROM bytes
   in every wave that includes them. Cross-wave references use the generated segment symbols.
+  Every ELF gets the same `_RomEnd`: the end of the combined layout before final ROM padding.
 - A segment's RAM address is not generally its ROM offset. The plain demo uses
   `_staticSegmentRomStart` to copy data from the cartridge and `_codeSegmentEnd` to find room for it in RAM.
 - RAW segments contain bytes copied from files in the spec. They have ROM offsets, not RAM addresses.

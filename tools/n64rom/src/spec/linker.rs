@@ -90,6 +90,7 @@ impl<'a> Wave<'a> {
 
 pub struct WaveRom<'a> {
     pub rom_offsets: &'a HashMap<&'a str, u32>,
+    pub rom_end: Option<u32>,
     pub other_wave_symbols: &'a [(String, u32)],
 }
 
@@ -330,9 +331,13 @@ pub fn emit_wave(
     }
     // Old SDK objects can cause modern GDB to crash on the merged ECOFF table.
     // The mixed address-range index is invalid too. Keep DWARF source data and symbols.
-    script.push_str(
-        "  _RomEnd = _rom;\n  /DISCARD/ : { *(.eh_frame .MIPS.abiflags .mdebug .debug_aranges) }\n}\n",
-    );
+    // A final multi-wave link must see the end of the whole ROM, not just this wave.
+    if let Some(end) = rom.and_then(|rom| rom.rom_end) {
+        writeln!(script, "  _RomEnd = 0x{end:08x};").unwrap();
+    } else {
+        script.push_str("  _RomEnd = _rom;\n");
+    }
+    script.push_str("  /DISCARD/ : { *(.eh_frame .MIPS.abiflags .mdebug .debug_aranges) }\n}\n");
     Ok(Layout {
         script,
         raw_assembly,

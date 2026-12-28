@@ -52,6 +52,7 @@ pub(super) fn build(
             wave,
             Some(&WaveRom {
                 rom_offsets: &plan.rom_offsets,
+                rom_end: Some(plan.rom_end),
                 other_wave_symbols: &other_symbols,
             }),
             print_map,
@@ -140,6 +141,7 @@ fn measure_rom_layout<'a>(
             wave,
             Some(&WaveRom {
                 rom_offsets: &HashMap::new(),
+                rom_end: None,
                 other_wave_symbols: &other_symbols,
             }),
             false,

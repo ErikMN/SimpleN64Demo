@@ -258,7 +258,7 @@ beginwave name "after.elf" include "boot" include "second" include "asset" endwa
     for (name, source) in [
         (
             "boot",
-            ".text\n.globl boot\nboot:\n nop\n .word _firstSegmentRomStart, _secondSegmentRomStart, draw\n",
+            ".text\n.globl boot\nboot:\n nop\n .word _firstSegmentRomStart, _secondSegmentRomStart, draw, _RomEnd\n",
         ),
         ("first", ".text\n.globl draw\ndraw:\n .word 0x11223344\n"),
         ("second", ".text\n.globl draw\ndraw:\n .word 0x55667788\n"),
@@ -302,6 +302,12 @@ beginwave name "after.elf" include "boot" include "second" include "asset" endwa
 
     assert_eq!(before["draw"], after["draw"]);
     assert_eq!(before["_secondSegmentRomStart"], second);
+    assert_eq!(before["_RomEnd"], after["_secondSegmentRomEnd"]);
+    assert_eq!(after["_RomEnd"], before["_RomEnd"]);
+    assert_eq!(
+        &rom[offset + 16..offset + 20],
+        &after["_RomEnd"].to_be_bytes()
+    );
     assert_eq!(after["_firstSegmentRomStart"], first);
     assert_eq!(after["_assetSegmentRomStart"] as usize, asset);
     assert!(first < asset as u32 && second >= before["_assetSegmentRomEnd"]);
