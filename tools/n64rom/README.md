@@ -147,7 +147,8 @@ It also builds both project demos. Builds run in temporary copies and do not lau
 Each directory gets one result, even if it has several spec variants. `DEMO` filters by path.
 
 - **PASS:** A ROM survived Make and passed size, boot data, startup address, and checksum checks.
-  The ROM entry must match the ELF produced by the same build, even if a later build reuses the ELF name.
+  The build must write a fresh, readable ELF with a matching entry address.
+  The sweep remembers that entry even if a later build reuses the ELF name.
   The sweep does not boot ROMs.
 - **ROM FAIL:** `n64rom` returned an error, or its final ROM did not pass validation.
 - **LINK FAIL:** The linker reported an unresolved reference while building the ROM.

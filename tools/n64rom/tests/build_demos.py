@@ -172,7 +172,7 @@ def rom_problem(path, minimum, boot, expected_entry):
         return "invalid ROM startup address"
     if checksum_6102(prefix[BOOT_OFFSET:]) != (first, second):
         return "incorrect ROM checksum"
-    if expected_entry is not None and entry != expected_entry:
+    if entry != expected_entry:
         return "ROM startup address does not match the linked ELF"
     return None
 
@@ -206,7 +206,11 @@ def run_tool(name, args):
         event["rom"] = str(path)
         event["minimum"] = minimum
         elf_after = file_stamp(elf_path)
-        if elf_after and elf_after != elf_before:
+        if not elf_after:
+            event["elf_error"] = "ROM build did not produce an ELF"
+        elif elf_after == elf_before:
+            event["elf_error"] = "ROM build left the pre-existing ELF unchanged"
+        else:
             # A later invocation can reuse the same ELF name. Save the entry
             # while the ELF still belongs to the ROM we just built.
             try:
@@ -318,7 +322,7 @@ def build_demo(directory, specs, cmd, env, log, timeout):
         name = os.path.relpath(path, directory)
         if problem := event.get("elf_error"):
             return "ROM FAIL", f"{name}: {problem}"
-        entry = event.get("entry")
+        entry = event["entry"]
         if problem := rom_problem(path, event["minimum"], boot, entry):
             return "ROM FAIL", f"{name}: {problem}"
         if "elf" in event:

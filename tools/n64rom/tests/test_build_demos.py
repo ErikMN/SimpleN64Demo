@@ -24,7 +24,9 @@ else
     output=${1#-r}
 fi
 cp "$N64ROM_TEST_FIXTURE" "$output.tmp" && mv "$output.tmp" "$output"
-cp "$N64ROM_TEST_ELF" rom.out.tmp && mv rom.out.tmp rom.out
+if [ -z "$N64ROM_TEST_SKIP_ELF" ]; then
+    cp "$N64ROM_TEST_ELF" rom.out.tmp && mv rom.out.tmp rom.out
+fi
 """
 
 
@@ -66,6 +68,19 @@ class DemoReportTest(unittest.TestCase):
         self.assertEqual(
             self.build("all:\n\tmild.exe -rdemo.n64 spec\n\tmakemask.exe demo.n64\n"),
             ("PASS", "demo.n64"),
+        )
+
+    def test_requires_a_fresh_elf_for_each_rom(self):
+        recipe = "all:\n\tN64ROM_TEST_SKIP_ELF=1 mild -r demo.n64 spec\n"
+        self.assertEqual(
+            self.build(recipe),
+            ("ROM FAIL", "demo.n64: ROM build did not produce an ELF"),
+        )
+        stale = bytes.fromhex("7f454c46010201") + bytes(11) + bytes.fromhex("0008") + bytes(4)
+        (self.directory / "rom.out").write_bytes(stale + bytes.fromhex("80002000"))
+        self.assertEqual(
+            self.build(recipe),
+            ("ROM FAIL", "demo.n64: ROM build left the pre-existing ELF unchanged"),
         )
 
     def test_records_the_rom_in_a_subdirectory(self):
