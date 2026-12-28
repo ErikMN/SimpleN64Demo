@@ -277,3 +277,264 @@ diff --git a/nintendo/n64kit/misc/audiochk/chk_stl/checksfx/Makefile b/nintendo/
  
  LIB		= $(ROOT)/usr/lib
  LPR		= $(LIB)/PR
+diff --git a/nintendo/n64kit/niff/nvfview/commonx.win b/nintendo/n64kit/niff/nvfview/commonx.win
+index 3fa5297..53c9668 100644
+--- a/nintendo/n64kit/niff/nvfview/commonx.win
++++ b/nintendo/n64kit/niff/nvfview/commonx.win
+@@ -5,8 +5,8 @@
+ # Set TARGET and SRCS
+ 
+ N64KITDIR	=	c:\nintendo\n64kit
+-NUSYSINCDIR	=	..\..\..\include
+-GLIBDIR		=	..\..\..
++NUSYSINCDIR	=	../../../include
++GLIBDIR		=	../../..
+ LIB		=	$(ROOT)/usr/lib
+ LPR		=	$(LIB)/PR
+ INC		=	$(ROOT)/usr/include
+@@ -28,9 +28,9 @@ RANLIB          =       ranlib
+ MAKEROM		=	mild
+ DEBUG		=	-O
+ CCFLAGS		=	$(DEBUG) $(MOPTDEF) -Wstrict-prototypes -G 0
+-CCDEFS		=	-D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D__ISV__
++CCDEFS		=	-D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -mabi=32 -march=vr4300 -mtune=vr4300 -D_ULTRA64 -D__EXTENSIONS__ -fcommon -D__ISV__
+ INCDIRS		=	-I../../include -I$(INC)/PR -I$(INC) -I$(GLIBDIR)/include
+-LDFLAGS		=	$(MKDEPOPT) -L$(GLIBDIR)/lib -lmsn_d -lmhc_d -lmrn -lmif -lmis -lmvm -lmso -L$(ROOT)/usr/lib -lgultra_d -L$(GCCDIR)/MIPSE/lib -lkmc
++LDFLAGS		=	$(MKDEPOPT) -L$(GLIBDIR)/lib -lmsn_d -lmhc_d -lmrn -lmif -lmis -lmvm -lmso -L$(ROOT)/usr/lib -lgultra_d -L$(GCCDIR)/mipse/lib -lkmc
+ OBJS		=	$(SRCS:.c=.o)
+ CODESEGMENT	=	codesegment.o
+ OUT		=	$(TARGET:.N64=.out)
+diff --git a/nintendo/n64kit/niff/nvfview/libexample/mgk/chars/Makefile.win b/nintendo/n64kit/niff/nvfview/libexample/mgk/chars/Makefile
+similarity index 75%
+rename from nintendo/n64kit/niff/nvfview/libexample/mgk/chars/Makefile.win
+rename to nintendo/n64kit/niff/nvfview/libexample/mgk/chars/Makefile
+index 2c6767c..c2a7251 100644
+--- a/nintendo/n64kit/niff/nvfview/libexample/mgk/chars/Makefile.win
++++ b/nintendo/n64kit/niff/nvfview/libexample/mgk/chars/Makefile
+@@ -8,18 +8,18 @@
+ 
+ # Direcotry header files and lib files for NuSYSTEM reside
+ #
+-N64KITDIR    = c:\nintendo\n64kit
+-NUSYSINCDIR  = ..\..\..\include
+-NUSYSLIBDIR  = ..\..\..\lib
+-GLIBINCDIR  = ..\..\..\include
+-GLIBDIR  = ..\..\..\lib
+-
+-N64GCC_PATH =	$(ROOT)\gcc\mipse
+-N64GCC_BIN =	$(N64GCC_PATH)\bin
+-N64GCC_INC =	$(ROOT)\usr\include
+-CC =		$(N64GCC_BIN)\gcc
+-AS =		$(N64GCC_BIN)\as
+-LD =		$(N64GCC_BIN)\ld
++N64KITDIR    = c:\nintendo/n64kit
++NUSYSINCDIR  = ../../../include
++NUSYSLIBDIR  = ../../../lib
++GLIBINCDIR  = ../../../include
++GLIBDIR  = ../../../lib
++
++N64GCC_PATH =	$(GCCDIR)/mipse
++N64GCC_BIN =	$(N64GCC_PATH)/bin
++N64GCC_INC =	$(ROOT)/usr/include
++CC =		$(N64GCC_BIN)/gcc
++AS =		$(N64GCC_BIN)/as
++LD =		$(N64GCC_BIN)/ld
+ MAKEROM =	mild
+ 
+ # GBI settings. When F3DEX2, use F3DEX_GBI_2.
+@@ -30,9 +30,9 @@ APP =		chars.out
+ .c.o:
+ 		$(CC) -g -G 0 -c $(CC_INC) $(CC_DEF) $<
+ 
+-CC_INC =	-I. -I$(N64GCC_INC)\pr -I$(N64GCC_INC) -I$(NUSYSINCDIR) -I$(GLIBINCDIR)
++CC_INC =	-I. -I$(N64GCC_INC)/PR -I$(N64GCC_INC) -I$(NUSYSINCDIR) -I$(GLIBINCDIR)
+ #CC_DEF =	-D$(GBI) -D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D__ISV__ -Wstrict-prototypes
+-CC_DEF =	-D$(GBI) -D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D__DEBUG__ -Wstrict-prototypes
++CC_DEF =	-D$(GBI) -D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -mabi=32 -march=vr4300 -mtune=vr4300 -D_ULTRA64 -D__EXTENSIONS__ -fcommon -D__DEBUG__ -Wstrict-prototypes
+ #CC_DEF =	-D$(GBI) -D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -Wstrict-prototypes
+ 
+ OPTIMIZER =	-g
+@@ -42,7 +42,7 @@ TARGETS =	chars.N64
+ CODEFILES   =	main.c
+ 
+ DATAOBJECTS =	$(CODEFILES:.c=.o)
+-CODEOBJECTS =	$(DATAOBJECTS) $(NUSYSLIBDIR)\nusys.o
++CODEOBJECTS =	$(DATAOBJECTS) $(NUSYSLIBDIR)/nusys.o
+ 
+ CODESEGMENT =	codesegment.o
+ 
+diff --git a/nintendo/n64kit/niff/nvfview/libexample/mif/read_chunk/Makefile.win b/nintendo/n64kit/niff/nvfview/libexample/mif/read_chunk/Makefile
+similarity index 84%
+rename from nintendo/n64kit/niff/nvfview/libexample/mif/read_chunk/Makefile.win
+rename to nintendo/n64kit/niff/nvfview/libexample/mif/read_chunk/Makefile
+index e1381b3..eba2d41 100644
+--- a/nintendo/n64kit/niff/nvfview/libexample/mif/read_chunk/Makefile.win
++++ b/nintendo/n64kit/niff/nvfview/libexample/mif/read_chunk/Makefile
+@@ -6,4 +6,4 @@ TARGET		=	read_chunk.N64
+ SRCS		=	boot.c \
+ 				main.c
+ 
+-include ..\..\..\commonx.win
++include ../../../commonx.win
+diff --git a/nintendo/n64kit/niff/nvfview/libexample/mis/hello/Makefile.win b/nintendo/n64kit/niff/nvfview/libexample/mis/hello/Makefile
+similarity index 83%
+rename from nintendo/n64kit/niff/nvfview/libexample/mis/hello/Makefile.win
+rename to nintendo/n64kit/niff/nvfview/libexample/mis/hello/Makefile
+index 5fc71bf..2321503 100644
+--- a/nintendo/n64kit/niff/nvfview/libexample/mis/hello/Makefile.win
++++ b/nintendo/n64kit/niff/nvfview/libexample/mis/hello/Makefile
+@@ -6,4 +6,4 @@ TARGET		=	hello.N64
+ SRCS		=	boot.c \
+ 			main.c
+ 
+-include ..\..\..\commonx.win
++include ../../../commonx.win
+diff --git a/nintendo/n64kit/niff/nvfview/libexample/msn/load/Makefile.win b/nintendo/n64kit/niff/nvfview/libexample/msn/load/Makefile
+similarity index 83%
+rename from nintendo/n64kit/niff/nvfview/libexample/msn/load/Makefile.win
+rename to nintendo/n64kit/niff/nvfview/libexample/msn/load/Makefile
+index ddfac0f..3fb3650 100644
+--- a/nintendo/n64kit/niff/nvfview/libexample/msn/load/Makefile.win
++++ b/nintendo/n64kit/niff/nvfview/libexample/msn/load/Makefile
+@@ -6,4 +6,4 @@ TARGET		=	load.N64
+ SRCS		=	boot.c \
+ 			main.c
+ 
+-include ..\..\..\commonx.win
++include ../../../commonx.win
+diff --git a/nintendo/n64kit/niff/nvfview/src/Makefile.win b/nintendo/n64kit/niff/nvfview/src/Makefile
+similarity index 67%
+rename from nintendo/n64kit/niff/nvfview/src/Makefile.win
+rename to nintendo/n64kit/niff/nvfview/src/Makefile
+index 0d9c8d0..f9093d3 100644
+--- a/nintendo/n64kit/niff/nvfview/src/Makefile.win
++++ b/nintendo/n64kit/niff/nvfview/src/Makefile
+@@ -10,18 +10,18 @@
+ 
+ # Directory in which an include file and a library of NuSYSTEM exist.
+ #
+-N64KITDIR    = c:\nintendo\n64kit
+-NUSYSINCDIR  = ..\include
+-NUSYSLIBDIR  = ..\lib
+-GLIBINCDIR  = ..\include
+-GLIBDIR  = ..\lib
+-
+-N64GCC_PATH =	$(ROOT)\gcc\mipse
+-N64GCC_BIN =	$(N64GCC_PATH)\bin
+-N64GCC_INC =	$(ROOT)\usr\include
+-CC =		$(N64GCC_BIN)\gcc
+-AS =		$(N64GCC_BIN)\as
+-LD =		$(N64GCC_BIN)\ld
++N64KITDIR    = c:\nintendo/n64kit
++NUSYSINCDIR  = ../include
++NUSYSLIBDIR  = ../lib
++GLIBINCDIR  = ../include
++GLIBDIR  = ../lib
++
++N64GCC_PATH =	$(GCCDIR)/mipse
++N64GCC_BIN =	$(N64GCC_PATH)/bin
++N64GCC_INC =	$(ROOT)/usr/include
++CC =		$(N64GCC_BIN)/gcc
++AS =		$(N64GCC_BIN)/as
++LD =		$(N64GCC_BIN)/ld
+ MAKEROM =	mild
+ 
+ # GBI setting. When F3DEX2 is used, it will be F3DEX_GBI_2
+@@ -43,16 +43,16 @@ CODEFILES   =	main.c defscene.c object.c \
+ 		viewerinfo.c
+ 
+ DATAOBJECTS =	$(CODEFILES:.c=.o)
+-CODEOBJECTS =	$(DATAOBJECTS) $(NUSYSLIBDIR)\nusys.o
++CODEOBJECTS =	$(DATAOBJECTS) $(NUSYSLIBDIR)/nusys.o
+ 
+ CODESEGMENT =	codesegment.o
+ 
+ OBJECTS =	$(CODESEGMENT) $(CODEOBJECTS)
+ 
+-CP =		copy
++CP =		cp
+ 
+-CC_INC =	-I. -I$(N64GCC_INC)\pr -I$(N64GCC_INC) -I$(NUSYSINCDIR) -I$(GLIBINCDIR)
+-CC_DEF =	-D$(GBI) -D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D__ISV__ -Wstrict-prototypes
++CC_INC =	-I. -I$(N64GCC_INC)/PR -I$(N64GCC_INC) -I$(NUSYSINCDIR) -I$(GLIBINCDIR)
++CC_DEF =	-D$(GBI) -D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -mabi=32 -march=vr4300 -mtune=vr4300 -D_ULTRA64 -D__EXTENSIONS__ -fcommon -D__ISV__ -Wstrict-prototypes
+ 
+ LDFLAGS =	$(MKDEPOPT) -L$(ROOT)/usr/lib -L$(GLIBDIR) -lmgi -lmsn -lmhc -lmrn -lmif -lmis -lmvm -lmso -L$(NUSYSLIBDIR) -lnusys -lgultra_rom -L$(N64GCC_PATH)/lib -lkmc
+ 
+@@ -63,4 +63,4 @@ $(CODESEGMENT):	$(CODEOBJECTS)
+ 
+ $(TARGET): spec $(OBJECTS)
+ 	$(MAKEROM) -D$(GBI) -s 9 spec -r $(TARGET) -I$(NUSYSINCDIR) -e $(APP)
+-	$(CP) $(TARGET) ..\$(TARGET)
++	$(CP) $(TARGET) ../$(TARGET)
+diff --git a/ultra/usr/src/pr/demos/nosPak/lib/Makefile b/ultra/usr/src/pr/demos/nosPak/lib/Makefile
+index dcd0c66..025a41a 100644
+--- a/ultra/usr/src/pr/demos/nosPak/lib/Makefile
++++ b/ultra/usr/src/pr/demos/nosPak/lib/Makefile
+@@ -8,7 +8,20 @@ include $(ROOT)/usr/include/make/PRdefs
+ 
+ TARGETS =	libgnos.a libgnos_jpn.a
+ 
+-default:
++default: libgnos.a
+ 
++# Build the original English menu library with the Linux cross-toolchain.
++libgnos.a: canvas.o pakmenu.o loadfont.o
++	mips64-elf-ar rcs $@ $^
++
++NOSPAK_ASFLAGS = -mabi=32 -march=vr4300 -G 0
++
++# Drop SGI debug and register alias directives that GNU as cannot use.
++canvas.o pakmenu.o loadfont.o: %.o: %.s pakmenu.h Makefile
++	$(CC) $(NOSPAK_ASFLAGS) -E -P -x assembler-with-cpp -I"$(ROOT)/usr/include" \
++	    -D_LANGUAGE_ASSEMBLY -D_ULTRA64 $< -o $@.s
++	sed -Ei '/^[[:space:]]*\.(file|loc|alias|noalias)[[:space:]]/d' $@.s
++	$(CC) $(NOSPAK_ASFLAGS) -c $@.s -o $@
++	rm -f $@.s
+ 
+ include $(COMMONRULES)
+diff --git a/ultra/usr/src/pr/demos/nosPak/lib/loadfont.s b/ultra/usr/src/pr/demos/nosPak/lib/loadfont.s
+index 89f7e42..0b08ba6 100644
+--- a/ultra/usr/src/pr/demos/nosPak/lib/loadfont.s
++++ b/ultra/usr/src/pr/demos/nosPak/lib/loadfont.s
+@@ -378,9 +378,9 @@ canvas_ftbl:
+ #endif
+ 
+ 	.globl	__font_buf
+-	.lcomm	__font_buf 4
++	.lcomm	__font_buf, 4
+ 	.globl	__cursor
+-	.lcomm	__cursor 4
++	.lcomm	__cursor, 4
+  #-------------------------------------------------------------------------
+  # void	nosLoadFont (u16 *font_buf)
+  #-------------------------------------------------------------------------
+diff --git a/ultra/usr/src/pr/demos/nosPak/lib/pakmenu.h b/ultra/usr/src/pr/demos/nosPak/lib/pakmenu.h
+index 519e2ae..93c5706 100644
+--- a/ultra/usr/src/pr/demos/nosPak/lib/pakmenu.h
++++ b/ultra/usr/src/pr/demos/nosPak/lib/pakmenu.h
+@@ -260,7 +260,7 @@
+ 
+ #define	SAVE_BITMAP	0x80280000
+ 
+-#define	F_ADRS(n)	((FONT_CODE_##n##-FONT_CODE_TOP) * FONT_HT)
++#define	F_ADRS(n)	((FONT_CODE_##n - FONT_CODE_TOP) * FONT_HT)
+ 
+ #define FONT_CODE_QSKIP	0x01
+ #define FONT_CODE_TOP	0x0f
+diff --git a/ultra/usr/src/pr/demos/nosPak/test/Makefile b/ultra/usr/src/pr/demos/nosPak/test/Makefile
+index e981017..304e3b1 100644
+--- a/ultra/usr/src/pr/demos/nosPak/test/Makefile
++++ b/ultra/usr/src/pr/demos/nosPak/test/Makefile
+@@ -62,7 +62,10 @@ default:	$(TARGETS)
+ 
+ include $(COMMONRULES)
+ 
+-$(CODESEGMENT):	$(CODEOBJECTS)
++../lib/libgnos.a: ../lib/Makefile ../lib/canvas.s ../lib/pakmenu.s ../lib/loadfont.s ../lib/pakmenu.h
++		$(MAKE) -C ../lib libgnos.a
++
++$(CODESEGMENT):	$(CODEOBJECTS) ../lib/libgnos.a
+ 		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
+ 
+ ifeq ($(FINAL), YES)
