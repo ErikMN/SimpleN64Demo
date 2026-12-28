@@ -165,7 +165,7 @@ pub fn emit_wave(
         .segment
         .stack
         .ok_or_else(|| boot.error("BOOT segment needs a stack directive"))?;
-    let stack =
+    let (stack, stack_symbol) =
         stack_expression(stack).map_err(|error| boot.error(format_args!("stack: {error}")))?;
     // IPL3 starts loading at the startup address written into the ROM header.
     let startup_address = match boot.segment.placement {
@@ -307,15 +307,7 @@ pub fn emit_wave(
                 writeln!(script, "  _rom = ALIGN(_rom, {align});").unwrap();
             }
         }
-        let ram_only = !is_boot
-            && inspect_inputs
-            && inputs.iter().all(|input| {
-                crate::rom::read_limited(Path::new(input), 2 * crate::rom::MAX_SIZE)
-                    .and_then(|object| {
-                        crate::elf::initialized_sections_are_empty(&object, &INITIALIZED_SECTIONS)
-                    })
-                    .unwrap_or(false)
-            });
+        let ram_only = !is_boot && inspect_inputs && inputs_are_ram_only(&inputs);
         write_segment(&mut script, name, &address_expression, &inputs, ram_only);
         write_size_limit(&mut script, name, "", block.segment.maxsize);
         placed_object_slots.insert(name, rsp_slot);
@@ -331,6 +323,37 @@ pub fn emit_wave(
         });
     }
 
+    write_boot_assertions(&mut script, boot_name, stack_symbol, rom);
+    if let Some(block) = rest
+        .iter()
+        .find(|block| block.segment.entry.is_some() || block.segment.stack.is_some())
+    {
+        return Err(block.error("entry and stack are only supported on the BOOT segment"));
+    }
+    check_rom_sections(&mut script, segments, rom);
+    // A final multi-wave link must see the end of the whole ROM, not just this wave.
+    if let Some(end) = rom.and_then(|rom| rom.rom_end) {
+        writeln!(script, "  _RomEnd = 0x{end:08x};").unwrap();
+    } else {
+        // _rom may already be aligned for another segment. Only stored bytes count.
+        writeln!(script, "  _RomEnd = _n64romUsedEnd{};", segments.len()).unwrap();
+    }
+    // Old SDK objects can cause modern GDB to crash on the merged ECOFF table.
+    // The mixed address-range index is invalid too. Keep DWARF source data and symbols.
+    script.push_str("  /DISCARD/ : { *(.eh_frame .MIPS.abiflags .mdebug .debug_aranges) }\n}\n");
+    Ok(Layout {
+        script,
+        raw_assembly,
+        sections,
+    })
+}
+
+fn write_boot_assertions(
+    script: &mut String,
+    boot_name: &str,
+    stack_symbol: Option<&str>,
+    rom: Option<&WaveRom<'_>>,
+) {
     writeln!(
         script,
         "\n  ASSERT(_{boot_name}SegmentStart >= ADDR(.startup) + SIZEOF(.startup), \"BOOT overlaps startup\")"
@@ -353,12 +376,10 @@ pub fn emit_wave(
         "  ASSERT((_BootBssStart & 3) == 0 && (_BootBssEnd & 3) == 0, \"BOOT BSS must be word-aligned\")\n",
     ));
     // A cross-wave stack symbol has only a placeholder value during measurement.
-    let stack_is_provisional = rom
-        .and_then(WaveRom::provisional_symbols)
-        .is_some_and(|symbols| {
-            let stack_name = stack.split_whitespace().next().unwrap_or("");
-            symbols.iter().any(|(name, _)| name == stack_name)
-        });
+    let stack_is_provisional = stack_symbol.is_some_and(|stack| {
+        rom.and_then(WaveRom::provisional_symbols)
+            .is_some_and(|symbols| symbols.iter().any(|(name, _)| name == stack))
+    });
     if !stack_is_provisional {
         script.push_str("  ASSERT((_BootStack & 7) == 0, \"BOOT stack must be 8-byte aligned\")\n");
         // GNU ld can sign-extend MIPS symbols, but startup only uses the low 32 bits.
@@ -374,28 +395,19 @@ pub fn emit_wave(
         )
         .unwrap();
     }
-    if let Some(block) = rest
-        .iter()
-        .find(|block| block.segment.entry.is_some() || block.segment.stack.is_some())
-    {
-        return Err(block.error("entry and stack are only supported on the BOOT segment"));
+}
+
+fn inputs_are_ram_only(inputs: &[String]) -> bool {
+    for input in inputs {
+        let sections_are_empty =
+            crate::rom::read_limited(Path::new(input), 2 * crate::rom::MAX_SIZE).and_then(
+                |object| crate::elf::initialized_sections_are_empty(&object, &INITIALIZED_SECTIONS),
+            );
+        if !matches!(sections_are_empty, Ok(true)) {
+            return false;
+        }
     }
-    // Old SDK objects can cause modern GDB to crash on the merged ECOFF table.
-    // The mixed address-range index is invalid too. Keep DWARF source data and symbols.
-    check_rom_sections(&mut script, segments, rom);
-    // A final multi-wave link must see the end of the whole ROM, not just this wave.
-    if let Some(end) = rom.and_then(|rom| rom.rom_end) {
-        writeln!(script, "  _RomEnd = 0x{end:08x};").unwrap();
-    } else {
-        // _rom may already be aligned for another segment. Only stored bytes count.
-        writeln!(script, "  _RomEnd = _n64romUsedEnd{};", segments.len()).unwrap();
-    }
-    script.push_str("  /DISCARD/ : { *(.eh_frame .MIPS.abiflags .mdebug .debug_aranges) }\n}\n");
-    Ok(Layout {
-        script,
-        raw_assembly,
-        sections,
-    })
+    true
 }
 
 fn resolve_object_placement(
@@ -542,18 +554,17 @@ fn symbol(name: &str) -> Result<&str, String> {
     }
 }
 
-fn stack_expression(value: &str) -> Result<String, String> {
+fn stack_expression(value: &str) -> Result<(String, Option<&str>), String> {
     if let Ok(address) = number(value) {
-        return Ok(format!("0x{address:x}"));
+        return Ok((format!("0x{address:x}"), None));
     }
-    match value.split_once('+') {
-        Some((base, offset)) => Ok(format!(
-            "{} + 0x{:x}",
-            symbol(base.trim())?,
-            number(offset.trim())?
-        )),
-        None => Ok(symbol(value)?.to_owned()),
+    if let Some((base, offset)) = value.split_once('+') {
+        let base = symbol(base.trim())?;
+        let offset = number(offset.trim())?;
+        return Ok((format!("{base} + 0x{offset:x}"), Some(base)));
     }
+    let base = symbol(value)?;
+    Ok((base.to_owned(), Some(base)))
 }
 
 fn object_path(path: &str, root: Option<&str>) -> Result<String, String> {
@@ -592,10 +603,13 @@ fn write_segment(
     )
     .unwrap();
     writeln!(script, "    {sym}Start = .;\n    {sym}TextStart = .;").unwrap();
-    write_inputs(script, inputs, ".text .text.*");
+    // Use the same section prefixes as input inspection, with text first so
+    // the entry check can distinguish instructions from initialized data.
+    let [text, data @ ..] = INITIALIZED_SECTIONS;
+    write_inputs(script, inputs, &format!("{text} {text}.*"));
     writeln!(script, "    {sym}TextEnd = .;\n    {sym}DataStart = .;").unwrap();
-    for pattern in [".data .data.*", ".rodata .rodata.*", ".sdata .sdata.*"] {
-        write_inputs(script, inputs, pattern);
+    for prefix in data {
+        write_inputs(script, inputs, &format!("{prefix} {prefix}.*"));
     }
     writeln!(script, "    . = ALIGN(16);\n    {sym}DataEnd = .;\n  }}").unwrap();
 
