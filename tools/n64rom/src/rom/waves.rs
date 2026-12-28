@@ -8,7 +8,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{CODE_START, IPL3_START, LinkTools, MAX_SIZE, boot_path, image, read_limited};
+use super::{
+    CODE_START, IPL3_START, LinkTools, LinkedWave, MAX_SIZE, boot_path, image, read_limited,
+};
 use crate::spec::linker::{BOOT_LOAD_SIZE, StartupPlacement, Wave, WaveRom};
 use crate::{elf, output};
 
@@ -48,6 +50,18 @@ pub(super) fn build(
         };
         if let Ok((candidate_plan, false)) =
             measure_rom_layout(&candidate, waves, &segment_names, boot_segment)
+            && waves.iter().all(|wave| {
+                // A provisional ELF can survive a relocation that the final offsets cannot fit.
+                link_resolved_wave(
+                    &candidate,
+                    wave,
+                    &segment_names,
+                    &candidate_plan,
+                    false,
+                    &elf::RamOverlap::Ignore,
+                )
+                .is_ok_and(|linked| !linked.startup_overlaps)
+            })
         {
             tools.startup = candidate.startup;
             plan = candidate_plan;
@@ -63,17 +77,7 @@ pub(super) fn build(
     // Link again using the real ROM offsets for every wave. Shared segments
     // must resolve to the same bytes, since only one copy will be on cartridge.
     for (wave, destination) in waves.iter().zip(destinations) {
-        let other_symbols = other_wave_symbols(wave, &segment_names, Some(&plan.symbols));
-        let linked = tools.link(
-            wave,
-            Some(&WaveRom {
-                rom_offsets: &plan.rom_offsets,
-                rom_end: Some(plan.rom_end),
-                other_wave_symbols: &other_symbols,
-            }),
-            print_map,
-            overlap,
-        )?;
+        let linked = link_resolved_wave(&tools, wave, &segment_names, &plan, print_map, overlap)?;
         let symbols = read_linked_symbols(tools.directory)?;
         let wave_payload = tools.payload(linked.has_raw)?;
         let startup = wave_payload
@@ -133,6 +137,27 @@ pub(super) fn build(
     }
     outputs.push((rom_file, &rom));
     output::publish(&outputs)
+}
+
+fn link_resolved_wave(
+    tools: &LinkTools<'_>,
+    wave: &Wave<'_>,
+    segment_names: &[&str],
+    plan: &RomLayoutPlan<'_>,
+    print_map: bool,
+    overlap: &elf::RamOverlap,
+) -> Result<LinkedWave, String> {
+    let other_symbols = other_wave_symbols(wave, segment_names, Some(&plan.symbols));
+    tools.link(
+        wave,
+        Some(&WaveRom {
+            rom_offsets: &plan.rom_offsets,
+            rom_end: Some(plan.rom_end),
+            other_wave_symbols: &other_symbols,
+        }),
+        print_map,
+        overlap,
+    )
 }
 
 fn measure_rom_layout<'a>(

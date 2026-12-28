@@ -952,6 +952,60 @@ fn startup_conflicts_in_both_locations_follow_the_overlap_policy() {
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
+fn multi_wave_fallback_must_link_with_resolved_rom_offsets() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    for (name, source) in [
+        (
+            "boot",
+            ".text\n.globl boot\nboot:\n .half _codeSegmentRomStart\n .half 0\n",
+        ),
+        ("buffer", ".bss\n.space 0x10000\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    dir.write("asset.bin", [1, 2, 3, 4]);
+    dir.write("spec", concat!(
+        "beginseg name code flags BOOT OBJECT address 0x80080000 entry boot stack 0x80200000 include boot.o endseg\n",
+        "beginseg name buffer flags OBJECT address 0x80070000 include buffer.o endseg\n",
+        "beginseg name asset flags RAW include asset.bin endseg\n",
+        "beginwave name first.elf include code include buffer endwave\n",
+        "beginwave name second.elf include code include asset endwave\n",
+    ));
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let mild = dir.0.join("mild");
+    std::os::unix::fs::symlink(tool, &mild).unwrap();
+    let args = ["-r", "demo.n64", "-e", "demo.elf", "spec"];
+    for (command, prefix) in [
+        (tool, &["build", "-o"][..]),
+        (mild.to_str().unwrap(), &["-w"][..]),
+    ] {
+        let result = dir.run(command, &[prefix, &args].concat());
+        assert!(
+            result.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        stdout(result);
+        let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+        assert_eq!(rom[8..12], 0x8007ffc0_u32.to_be_bytes());
+        assert_eq!(rom[0x1040..0x1044], 0x1040_u32.to_be_bytes());
+    }
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
 fn fixed_boot_at_default_startup_address_keeps_its_address() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);
