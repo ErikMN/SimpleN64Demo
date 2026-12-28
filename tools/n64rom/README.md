@@ -121,7 +121,12 @@ make -C tools/n64rom install
 Use `make -C tools/n64rom rustfmt` to format the Rust code, or `rustfmt-check` to check without editing.
 Run `make -C tools/n64rom clippy` to lint the code and tests.
 
-The tests use the host `cpp` and do not need the SDK.
+The default Rust tests use the host `cpp` and do not need the SDK.
+Run the demo runner’s Python unit tests from the repo root:
+
+```sh
+python3 -m unittest discover -s tools/n64rom/tests
+```
 Use `install` after changing the tool to update an existing host export.
 
 To run the ROM layout tests, load the exported toolchain so the assembler can find its shared libraries.

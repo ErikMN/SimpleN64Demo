@@ -41,8 +41,9 @@ segment symbols.
   The ROM header uses the startup address from the linked ELF.
   The initialized BOOT data has to fit in the initial 1 MiB copy.
   The whole copy must fit in physical RAM without overwriting the boot parameters or the NMI buffer.
-  BOOT goes before the other segments in the ROM even if a wave lists it later.
-  The other segments keep their wave order.
+  BOOT is always stored first, even if a wave lists it later.
+  The other segments are stored in the order they first appear across the waves.
+  A segment used in more than one wave keeps the same ROM offset.
 - `_RomEnd` points just past the last byte stored by the linker, before cartridge padding.
   Adding a wave that only uses existing segments does not move it.
 - A segment's RAM address is not generally its ROM offset. The plain demo uses
