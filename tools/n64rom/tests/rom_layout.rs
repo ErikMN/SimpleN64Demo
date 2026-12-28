@@ -423,6 +423,52 @@ beginwave name "after.elf" include "boot" include "second" include "asset" endwa
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
+fn multi_wave_boot_without_initialized_bytes_is_rejected_without_panicking() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write("spec", concat!(
+        "beginseg name boot flags BOOT OBJECT entry boot stack 0x80020000 include boot.o endseg\n",
+        "beginseg name first flags OBJECT address 0x80100000 include scratch.o endseg\n",
+        "beginseg name second flags OBJECT address 0x80100000 include scratch.o endseg\n",
+        "beginwave name first.elf include boot include first endwave\n",
+        "beginwave name second.elf include boot include second endwave\n",
+    ));
+    for (name, source) in [
+        ("boot", ".bss\n.globl boot\nboot:\n .space 16\n"),
+        ("scratch", ".bss\n.space 16\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    dir.write("demo.n64", b"existing ROM");
+    dir.write("demo.elf", b"existing ELF");
+    let result = dir.run(
+        env!("CARGO_BIN_EXE_n64rom"),
+        &["build", "-r", "demo.n64", "-e", "demo.elf", "spec"],
+    );
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success());
+    assert!(
+        error.contains("BOOT segment has no initialized ROM data"),
+        "{error}"
+    );
+    assert!(!error.contains("panicked"), "{error}");
+    assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), b"existing ROM");
+    assert_eq!(fs::read(dir.0.join("demo.elf")).unwrap(), b"existing ELF");
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
 fn cross_wave_jump_and_stack_use_real_addresses_in_the_final_link() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);

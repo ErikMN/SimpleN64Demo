@@ -168,7 +168,14 @@ fn measure_rom_layout<'a>(
         let symbols = read_linked_symbols(tools.directory)?;
         // The measurement link can retain an ELF despite a failed assertion.
         // Never select a startup placement whose BOOT data cannot be loaded.
-        if rom_range(&symbols, boot_segment)?.end > CODE_START as u32 + BOOT_LOAD_SIZE {
+        let boot_range = rom_range(&symbols, boot_segment)?;
+        if boot_range.is_empty() {
+            return Err(format!(
+                "wave {:?}: BOOT segment has no initialized ROM data",
+                wave.name
+            ));
+        }
+        if boot_range.end > CODE_START as u32 + BOOT_LOAD_SIZE {
             return Err(format!(
                 "wave {:?}: BOOT data exceeds the initial 1 MiB ROM load",
                 wave.name
