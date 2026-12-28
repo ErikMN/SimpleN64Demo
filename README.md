@@ -1,5 +1,7 @@
 # SimpleN64Demo <img src="img/n64.svg" width="32" alt="N64 logo"/> <img src="img/linux-tux.svg" width="32" alt="Tux logo"/>
 
+[![CI](https://github.com/ErikMN/SimpleN64Demo/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/ErikMN/SimpleN64Demo/actions/workflows/checks.yml)
+
 > **⚠️ IMPORTANT:** These demo applications are **not affiliated** with Nintendo. ⚠️</br>
 > **THEY ARE FOR EDUCATIONAL PURPOSES ONLY.**
 
