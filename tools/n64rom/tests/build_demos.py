@@ -91,12 +91,13 @@ def tools_for_build(work, tool, toolchain):
 def rom_output(name, args):
     if name == "n64rom":
         if not args or args[0] != "build":
-            return None, 0
+            return None, None, 0
         args = args[1:]
     elif name != "mild":
-        return None, 0
+        return None, None, 0
 
     path = "rom" if name == "mild" else None
+    elf = "rom.out" if name == "mild" else None
     size = None
     options = iter(args)
     for option in options:
@@ -104,17 +105,25 @@ def rom_output(name, args):
             value = next(options, None)
             if option == "-r":
                 path = value
+            elif option == "-e":
+                elf = value
             elif option == "-s":
                 size = value
         elif name == "mild" and option.startswith("-r"):
             path = option[2:]
+        elif name == "mild" and option.startswith("-e"):
+            elf = option[2:]
         elif name == "mild" and option.startswith("-s"):
             size = option[2:]
     try:
         minimum = int(size or 0) * (128 * 1024)
     except ValueError:
         minimum = 0  # The ROM tool reports invalid -s values.
-    return (Path(path).absolute() if path else None), minimum
+    return (
+        Path(path).absolute() if path else None,
+        Path(elf).absolute() if elf else None,
+        minimum,
+    )
 
 
 def file_stamp(path):
@@ -142,7 +151,7 @@ def checksum_6102(data):
     return total ^ carry ^ xor, rotations ^ mix ^ combined
 
 
-def rom_problem(path, minimum):
+def rom_problem(path, minimum, boot, elf_path):
     """Check the final big-endian ROM without claiming it will boot."""
     try:
         size = path.stat().st_size
@@ -154,20 +163,33 @@ def rom_problem(path, minimum):
         return f"cannot read ROM: {error.strerror}"
     if len(prefix) != BOOT_OFFSET + BOOT_SIZE or not prefix.startswith(ROM_MAGIC):
         return "missing big-endian N64 ROM header or boot data"
+    if prefix[0x40:BOOT_OFFSET] != boot:
+        return "ROM boot data does not match the installed boot.6102"
     entry, first, second = unpack_from(">I4xII", prefix, 8)
     physical = entry & 0x1fffffff
     # This limit assumes an Expansion Pak. The checks do not prove the ROM boots.
-    if entry >> 29 not in (4, 5) or entry % 4 or not 0x31c <= physical <= 7 * BOOT_SIZE:
+    if entry >> 29 not in (4, 5) or entry % 4 or not 0x3c0 <= physical <= 7 * BOOT_SIZE:
         return "invalid ROM startup address"
     if checksum_6102(prefix[BOOT_OFFSET:]) != (first, second):
         return "incorrect ROM checksum"
+    if elf_path and elf_path.exists():
+        try:
+            with elf_path.open("rb") as elf:
+                header = elf.read(28)
+        except OSError as error:
+            return f"cannot read ELF: {error.strerror}"
+        if (len(header) != 28 or not header.startswith(bytes.fromhex("7f454c46010201"))
+                or unpack_from(">H", header, 18)[0] != 8):
+            return "invalid MIPS ELF header"
+        if unpack_from(">I", header, 24)[0] != entry:
+            return "ROM startup address does not match the linked ELF"
     return None
 
 
 def run_tool(name, args):
     if name in ("spicy", "makerom"):
         name = "mild"
-    path, minimum = rom_output(name, args)
+    path, elf_path, minimum = rom_output(name, args)
     before = file_stamp(path)
     command = [Path(os.environ["N64ROM_TEST_BIN"]) / name, *args]
     result = subprocess.run(command, stderr=subprocess.PIPE)
@@ -181,6 +203,8 @@ def run_tool(name, args):
         # Recursive Make can run this wrapper from another directory.
         event["rom"] = str(path)
         event["minimum"] = minimum
+        if elf_path:
+            event["elf"] = str(elf_path)
     with Path(os.environ["N64ROM_TEST_TRACE"]).open("a") as trace:
         print(json.dumps(event), file=trace)
     return result.returncode
@@ -266,22 +290,29 @@ def build_demo(directory, specs, cmd, env, log, timeout):
         return ("LINK FAIL" if "undefined reference" in reason else "ROM FAIL"), reason
     if status:
         return "BUILD FAIL", diagnostic(log.read_text(errors="replace"))
-    outputs = {event["rom"]: event["minimum"] for event in events if "rom" in event}
+    outputs = {event["rom"]: event for event in events if "rom" in event}
+    if not outputs:
+        return "SKIP", "no new ROM from n64rom"
+    try:
+        boot = Path(env["N64ROM_IPL3"]).read_bytes()
+    except OSError as error:
+        return "ROM FAIL", f"cannot read installed boot.6102: {error.strerror}"
+    if len(boot) != BOOT_OFFSET - 0x40:
+        return "ROM FAIL", "installed boot.6102 is not 4032 bytes"
     # Later recipe steps may delete or overwrite a ROM after the tool succeeds.
     remaining = []
-    for path, minimum in outputs.items():
+    for path, event in outputs.items():
         path = Path(path)
         if not path.exists():
             continue
         name = os.path.relpath(path, directory)
-        if problem := rom_problem(path, minimum):
+        elf_path = Path(event["elf"]) if "elf" in event else None
+        if problem := rom_problem(path, event["minimum"], boot, elf_path):
             return "ROM FAIL", f"{name}: {problem}"
         remaining.append(name)
     if remaining:
         return "PASS", ", ".join(remaining)
-    if outputs:
-        return "SKIP", "no generated ROM remains after make"
-    return "SKIP", "no new ROM from n64rom"
+    return "SKIP", "no generated ROM remains after make"
 
 
 def main():

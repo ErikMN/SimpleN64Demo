@@ -146,7 +146,8 @@ This builds the current tool and tries the default Make target in each SDK direc
 It also builds both project demos. Builds run in temporary copies and do not launch an emulator.
 Each directory gets one result, even if it has several spec variants. `DEMO` filters by path.
 
-- **PASS:** A ROM survived Make and passed size, startup address, and header checksum checks.
+- **PASS:** A ROM survived Make and passed size, boot data, startup address, and checksum checks.
+  If the linked ELF still exists, its entry must match the ROM header.
   The sweep does not boot ROMs.
 - **ROM FAIL:** `n64rom` returned an error, or its final ROM did not pass validation.
 - **LINK FAIL:** The linker reported an unresolved reference while building the ROM.

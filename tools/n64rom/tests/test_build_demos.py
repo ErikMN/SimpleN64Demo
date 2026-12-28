@@ -21,7 +21,7 @@ if [ "$1" = -r ]; then
 else
     output=${1#-r}
 fi
-cp "$N64ROM_TEST_FIXTURE" "$output.tmp" && mv "$output.tmp" "$output"
+cp "$N64ROM_TEST_FIXTURE" "$output.tmp" && mv "$output.tmp" "$output" && cp "$N64ROM_TEST_ELF" rom.out
 """
 
 
@@ -42,10 +42,18 @@ class DemoReportTest(unittest.TestCase):
         data = bytearray(0x101000)
         data[:4] = bytes.fromhex("80371240")
         data[8:12] = bytes.fromhex("80000400")
+        boot = work / "boot.6102"
+        boot_data = bytes([0x55]) * 4032
+        boot.write_bytes(boot_data)
+        data[0x40:0x1000] = boot_data
         data[0x10:0x18] = bytes.fromhex("f8ca4ddc303a4ddc")
         fixture.write_bytes(data)
         _, self.env = tools_for_build(work, tool, work)
-        self.env["N64ROM_TEST_FIXTURE"] = str(fixture)
+        elf = work / "fixture.elf"
+        elf.write_bytes(bytes.fromhex("7f454c46010201") + bytes(11) + bytes.fromhex("0008")
+                        + bytes(4) + data[8:12])
+        self.env.update(N64ROM_TEST_FIXTURE=str(fixture), N64ROM_IPL3=str(boot),
+                        N64ROM_TEST_ELF=str(elf))
 
     def build(self, makefile):
         (self.directory / "Makefile").write_text(makefile)
@@ -82,7 +90,9 @@ class DemoReportTest(unittest.TestCase):
         for offset, reason in (
             (0, "missing big-endian N64 ROM header or boot data"),
             (8, "invalid ROM startup address"),
+            (10, "ROM startup address does not match the linked ELF"),
             (16, "incorrect ROM checksum"),
+            (64, "ROM boot data does not match the installed boot.6102"),
         ):
             with self.subTest(offset=offset):
                 self.assertEqual(
