@@ -15,6 +15,8 @@ pub const CODE_START: usize = 0x1000;
 const IPL3_START: usize = 0x40;
 const CHECKSUM_END: usize = CODE_START + 0x100000;
 const MAX_SIZE: usize = 64 * 1024 * 1024;
+// MILD measures cartridge capacity in units of 2^20 bits.
+const BYTES_PER_MEGABIT: usize = 128 * 1024;
 
 pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     let BuildOptions {
@@ -125,7 +127,7 @@ fn parse_build_options(args: &[OsString], legacy: bool) -> Result<BuildOptions, 
                 minimum_rom_bytes = value
                     .to_str()
                     .and_then(|v| v.parse::<usize>().ok())
-                    .and_then(|v| v.checked_mul(125_000))
+                    .and_then(|v| v.checked_mul(BYTES_PER_MEGABIT))
                     .filter(|&v| v <= MAX_SIZE)
                     .ok_or("invalid ROM size in megabits")?;
             }
@@ -346,7 +348,13 @@ fn image(ipl3: &[u8], payload: &[u8], minimum: usize, entry: u32) -> Result<Vec<
     ]);
     rom[8..12].copy_from_slice(&entry.to_be_bytes());
     rom[IPL3_START..CODE_START].copy_from_slice(ipl3);
-    rom[CODE_START..CODE_START + payload.len()].copy_from_slice(payload);
+    let payload_end = CODE_START + payload.len();
+    rom[CODE_START..payload_end].copy_from_slice(payload);
+    // MILD fills the extra space requested by -s with 0xff. Do not change
+    // the linker layout or padding added only to cover the checksum region.
+    if minimum > payload_end {
+        rom[payload_end..minimum].fill(0xff);
+    }
     update_checksum(&mut rom);
     Ok(rom)
 }
@@ -387,11 +395,37 @@ mod tests {
     #[test]
     fn places_boot_and_payload_and_pads_to_requested_size() {
         let boot = [0x55; CODE_START - IPL3_START];
-        let image = image(&boot, &[1, 2, 3, 4], 1_125_000, 0x801f_ffc0).unwrap();
-        assert_eq!(image.len(), 1_125_000);
+        let image = image(&boot, &[1, 2, 3, 4], 1_179_648, 0x801f_ffc0).unwrap();
+        assert_eq!(image.len(), 1_179_648);
         assert_eq!(&image[8..12], &0x801f_ffc0_u32.to_be_bytes());
         assert_eq!(&image[IPL3_START..CODE_START], &boot);
         assert_eq!(&image[CODE_START..CODE_START + 4], &[1, 2, 3, 4]);
+        assert!(image[CODE_START + 4..].iter().all(|&b| b == 0xff));
+    }
+
+    #[test]
+    fn converts_mild_rom_sizes_to_bytes() {
+        for (size, bytes) in [
+            ("9", 1_179_648),
+            ("16", 2_097_152),
+            ("32", 4_194_304),
+            ("512", 67_108_864),
+        ] {
+            let args = ["-s", size, "spec"].map(OsString::from);
+            assert_eq!(
+                parse_build_options(&args, true).unwrap().minimum_rom_bytes,
+                bytes
+            );
+        }
+        let args = ["-s", "513", "spec"].map(OsString::from);
+        assert!(parse_build_options(&args, true).is_err());
+    }
+
+    #[test]
+    fn leaves_checksum_only_padding_zeroed() {
+        let boot = [0; CODE_START - IPL3_START];
+        let image = image(&boot, &[1, 2, 3, 4], 0, 0x8000_0400).unwrap();
+        assert_eq!(image.len(), CHECKSUM_END);
         assert!(image[CODE_START + 4..].iter().all(|&b| b == 0));
     }
 
