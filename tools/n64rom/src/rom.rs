@@ -374,7 +374,7 @@ fn checksum_6102(payload: &[u8]) -> (u32, u32) {
         xor ^= word;
         let rotated = word.rotate_left(word & 31);
         rot = rot.wrapping_add(rotated);
-        mix ^= if mix > word { rotated } else { sum ^ word };
+        mix ^= if mix >= word { rotated } else { sum ^ word };
         total = total.wrapping_add(word ^ rot);
     }
     (sum ^ carry ^ xor, rot ^ mix ^ total)
@@ -401,6 +401,14 @@ mod tests {
             checksum_6102(&vec![0; 0x100000]),
             (0xf8ca_4ddc, 0x303a_4ddc)
         );
+    }
+
+    #[test]
+    fn checksum_uses_the_rotated_word_when_the_values_are_equal() {
+        let mut payload = vec![0; CHECKSUM_END - CODE_START];
+        // The first word equals the initial accumulator, exercising IPL3's equality branch.
+        payload[..4].copy_from_slice(&0xf8ca_4ddc_u32.to_be_bytes());
+        assert_eq!(checksum_6102(&payload), (0x095e_d665, 0xd4e4_0130));
     }
 
     #[test]
