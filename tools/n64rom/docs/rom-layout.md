@@ -2,25 +2,42 @@
 
 Read this when changing the linker script, startup code, or ROM writer.
 
+## From spec to ROM
+
+The C preprocessor expands macros and includes. The parser reads the resulting spec and keeps the
+original file and line for errors. The linker code turns each wave into a GNU ld script and assembles
+startup and any RAW inputs. After the final link, n64rom checks the ELF, extracts the stored sections,
+writes the ROM header and checksums, and publishes the ROM and debugger ELF files together.
+
+## Linking stages
+
+Not every build needs every stage. Only output from the final link can go into the ROM.
+
+| Stage | What it decides | Used for ROM bytes? |
+| --- | --- | --- |
+| Wave measurement | Measures sizes and RAM addresses. Cross-wave addresses can be temporary. | No |
+| Startup trial | Checks whether moving startup clears a RAM collision and still leaves room for BOOT. | No |
+| Final link | Resolves real addresses and checks the chosen layout and RAM overlap policy. | Yes |
+
+For multiple waves, the tool collects the measurements before assigning shared ROM offsets.
+It then links each wave separately so overlays can reuse symbol names. Shared segments must have the
+same RAM layout and ROM bytes in every wave that includes them. Cross-wave references use the generated
+segment symbols.
+
+## What lives in ROM and RAM
+
 - The 6102 boot code is followed by our startup code at ROM offset `0x1000`.
   Startup loads at `0x80000400` unless the spec gives BOOT a fixed address.
   For fixed BOOT, startup loads just before it so the initial copy does not waste space on a gap.
   If linked sections actually overlap compact startup, the builder tries the default address.
   Choose the fallback only if it fits BOOT and clears the conflict.
   If neither address is clear, keep compact startup and apply the requested RAM overlap policy.
-  All waves use the same choice. The standalone script command cannot measure section sizes
-  and emits the compact layout for inspection.
+  All waves use the same choice.
   The ROM header uses the startup address from the linked ELF.
   The initialized BOOT data has to fit in the initial 1 MiB copy.
   The whole copy must fit in physical RAM without overwriting the boot parameters or the NMI buffer.
   BOOT goes before the other segments in the ROM even if a wave lists it later.
   The other segments keep their wave order.
-- In a multi-wave spec, GNU ld links each wave separately so the overlays can reuse symbol names.
-  The first link measures segment sizes and RAM addresses. It can defer a relocation overflow or stack
-  check that depends on a cross-wave address. The final link resolves those addresses and checks them.
-  The final link uses a common set of ROM offsets,
-  assigned in order of first appearance. Shared segments must have the same RAM layout and ROM bytes
-  in every wave that includes them. Cross-wave references use the generated segment symbols.
 - `_RomEnd` points just past the last byte stored by the linker, before cartridge padding.
   Adding a wave that only uses existing segments does not move it.
 - A segment's RAM address is not generally its ROM offset. The plain demo uses
@@ -36,9 +53,28 @@ Read this when changing the linker script, startup code, or ROM writer.
 - Check the linked ELF before extracting bytes. GNU ld can place unlisted sections in the ELF,
   but objcopy extracts only the sections requested by the ROM builder. Reject unhandled allocated sections.
 
-For a layout change, build both demos and check the ELF with `mips64-elf-objdump -h`
-and `mips64-elf-nm`. Check the startup entry, the ROM offsets, and the RAM-only sections.
-Then boot the ROMs. A successful link does not prove that the game will run.
+For example, a small spec with 16 bytes of initialized BOOT data, 16 bytes of BOOT BSS, and a
+four-byte RAW asset can produce this layout. Each range stops just before the address on the right.
+
+| Section | RAM addresses | ROM offsets |
+| --- | --- | --- |
+| Startup | `0x80000400..0x80000440` | `0x1000..0x1040` |
+| BOOT code and data | `0x80000440..0x80000450` | `0x1040..0x1050` |
+| BOOT BSS | `0x80000450..0x80000460` | None |
+| RAW asset | None | `0x1050..0x1054` |
+
+Here `_RomEnd` is `0x1054` even if the ROM writer pads the file to a larger cartridge size.
+
+## Inspect the actual build
+
+`emit-linker-script` shows the placement rules for a single wave without linking it.
+It cannot measure startup conflicts or detect that an object's initialized sections are all empty.
+It therefore shows compact startup and leaves normal input alignment in place.
+
+Use `-m` on the actual build to see the final GNU ld map. Inspect the resulting ELF with
+`mips64-elf-objdump -h` for section addresses and `mips64-elf-nm` for symbols such as `_RomEnd`.
+For a layout change, build both demos, check the ELF and ROM offsets, then boot the ROMs.
+A successful link does not prove that the game will run.
 
 The [Nintendo makerom manual][makerom] describes the spec format.
 The [GNU ld manual][ld] explains how `AT(...)` sets the load address.

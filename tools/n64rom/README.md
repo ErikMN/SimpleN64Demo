@@ -147,7 +147,8 @@ It also builds both project demos. Builds run in temporary copies and do not lau
 Each directory gets one result, even if it has several spec variants. `DEMO` filters by path.
 
 - **PASS:** A ROM survived Make and passed size, boot data, startup address, and checksum checks.
-  The build must write a fresh, readable ELF with a matching entry address.
+  The build must write a fresh MIPS ELF header with a matching entry address.
+  The sweep does not validate the ELF section table or test debugger usability.
   The sweep remembers that entry even if a later build reuses the ELF name.
   The sweep does not boot ROMs.
 - **ROM FAIL:** `n64rom` returned an error, or its final ROM did not pass validation.
