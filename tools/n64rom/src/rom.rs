@@ -275,17 +275,8 @@ impl LinkTools<'_> {
             .arg(&script)
             .arg("-o")
             .arg(&elf);
-        if self.quiet {
-            // A trial placement can fail without making the actual build fail.
-            let output = linker
-                .output()
-                .map_err(|error| format!("mips64-elf-ld: {error}"))?;
-            if !output.status.success() {
-                return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
-            }
-        } else {
-            run(&mut linker)?;
-        }
+        let provisional = rom.and_then(spec::linker::WaveRom::provisional_symbols);
+        run_wave_link(&mut linker, &elf, provisional, self.quiet)?;
         let elf = read_limited(&elf, 2 * MAX_SIZE)?;
         // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
         let startup_overlaps = elf::validate(&elf, &layout.sections, *overlap)?;
@@ -312,6 +303,62 @@ impl LinkTools<'_> {
         run(objcopy.arg(self.directory.join("demo.elf")).arg(&payload))?;
         read_limited(&payload, MAX_SIZE - CODE_START)
     }
+}
+
+fn run_wave_link(
+    linker: &mut Command,
+    elf: &Path,
+    provisional: Option<&[(String, u32)]>,
+    quiet: bool,
+) -> Result<(), String> {
+    if provisional.is_none() && !quiet {
+        return run(linker);
+    }
+    if provisional.is_some() {
+        // ld can write section layouts even if a jump cannot yet reach a temporary address.
+        // Never reuse a previous wave's ELF or allow this option in a final link.
+        match fs::remove_file(elf) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{}: {error}", elf.display())),
+        }
+        linker.arg("--noinhibit-exec").env("LC_ALL", "C");
+    }
+    let output = linker
+        .output()
+        .map_err(|error| format!("mips64-elf-ld: {error}"))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // GNU ld can return success with diagnostics under --noinhibit-exec.
+    // Only defer overflows on known placeholder symbols, not undefined names,
+    // unrelated relocations, or linker-script assertions.
+    let valid_diagnostics = provisional.is_none_or(|symbols| {
+        stderr.lines().all(|line| {
+            line.trim().is_empty()
+                || (line.contains(": in function `") && line.ends_with("':"))
+                || line
+                    .split_once("relocation truncated to fit: ")
+                    .is_some_and(|(_, detail)| {
+                        detail
+                            .rsplit_once('`')
+                            .and_then(|(_, symbol)| symbol.strip_suffix('\''))
+                            .is_some_and(|symbol| symbols.iter().any(|(name, _)| name == symbol))
+                    })
+        })
+    });
+    if output.status.success() && valid_diagnostics {
+        return Ok(());
+    }
+    if !quiet && !stderr.is_empty() {
+        eprint!("{stderr}");
+    }
+    Err(format!(
+        "mips64-elf-ld failed during {}",
+        if provisional.is_some() {
+            "wave measurement"
+        } else {
+            "trial placement"
+        }
+    ))
 }
 
 pub fn fix_headers(args: &[OsString]) -> Result<(), String> {

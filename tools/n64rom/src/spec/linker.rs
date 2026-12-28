@@ -109,6 +109,13 @@ pub struct WaveRom<'a> {
     pub other_wave_symbols: &'a [(String, u32)],
 }
 
+impl<'a> WaveRom<'a> {
+    pub fn provisional_symbols(&self) -> Option<&'a [(String, u32)]> {
+        (self.rom_end.is_none() && !self.other_wave_symbols.is_empty())
+            .then_some(self.other_wave_symbols)
+    }
+}
+
 pub fn emit_with_startup(
     spec: &Spec<'_>,
     root: Option<&str>,
@@ -331,21 +338,30 @@ pub fn emit_wave(
     .unwrap();
     script.push_str(concat!(
         "  ASSERT((_BootEntry & 3) == 0, \"BOOT entry must be word-aligned\")\n",
-        "  ASSERT((_BootStack & 7) == 0, \"BOOT stack must be 8-byte aligned\")\n",
         "  ASSERT((_BootBssStart & 3) == 0 && (_BootBssEnd & 3) == 0, \"BOOT BSS must be word-aligned\")\n",
     ));
-    // GNU ld can sign-extend MIPS symbols, but startup only uses the low 32 bits.
-    let stack_address = "(_BootStack & 0xffffffff)";
-    // The stack grows downward, so a pointer exactly at the end of RAM is valid.
-    let cached_end = 0x8000_0000 + MAX_RDRAM;
-    let uncached_end = 0xa000_0000 + MAX_RDRAM;
-    writeln!(
-        script,
-        "  ASSERT(({stack_address} > 0x80000000 && {stack_address} <= 0x{cached_end:08x}) || \
-         ({stack_address} > 0xa0000000 && {stack_address} <= 0x{uncached_end:08x}), \
-         \"BOOT stack must point into cached or uncached RDRAM\")"
-    )
-    .unwrap();
+    // A cross-wave stack symbol has only a placeholder value during measurement.
+    let stack_is_provisional = rom
+        .and_then(WaveRom::provisional_symbols)
+        .is_some_and(|symbols| {
+            let stack_name = stack.split_whitespace().next().unwrap_or("");
+            symbols.iter().any(|(name, _)| name == stack_name)
+        });
+    if !stack_is_provisional {
+        script.push_str("  ASSERT((_BootStack & 7) == 0, \"BOOT stack must be 8-byte aligned\")\n");
+        // GNU ld can sign-extend MIPS symbols, but startup only uses the low 32 bits.
+        let stack_address = "(_BootStack & 0xffffffff)";
+        // The stack grows downward, so a pointer exactly at the end of RAM is valid.
+        let cached_end = 0x8000_0000 + MAX_RDRAM;
+        let uncached_end = 0xa000_0000 + MAX_RDRAM;
+        writeln!(
+            script,
+            "  ASSERT(({stack_address} > 0x80000000 && {stack_address} <= 0x{cached_end:08x}) || \
+             ({stack_address} > 0xa0000000 && {stack_address} <= 0x{uncached_end:08x}), \
+             \"BOOT stack must point into cached or uncached RDRAM\")"
+        )
+        .unwrap();
+    }
     if let Some(block) = rest
         .iter()
         .find(|block| block.segment.entry.is_some() || block.segment.stack.is_some())

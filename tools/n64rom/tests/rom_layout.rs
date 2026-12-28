@@ -423,6 +423,72 @@ beginwave name "after.elf" include "boot" include "second" include "asset" endwa
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
+fn cross_wave_jump_and_stack_use_real_addresses_in_the_final_link() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    for (name, source) in [
+        (
+            "boot",
+            ".text\n.globl boot\nboot:\n jal _levelSegmentTextStart\n nop\n",
+        ),
+        ("level", ".text\n nop\n"),
+        ("pool", ".bss\n.space 16\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    let spec = concat!(
+        "beginseg name boot flags BOOT OBJECT entry boot stack _poolSegmentEnd include boot.o endseg\n",
+        "beginseg name level flags OBJECT address 0x80200000 include level.o endseg\n",
+        "beginseg name pool flags OBJECT address 0x80210000 include pool.o endseg\n",
+        "beginwave name first.elf include boot endwave\n",
+        "beginwave name second.elf include boot include level include pool endwave\n",
+    );
+    dir.write("spec", spec);
+    let args = ["build", "-r", "demo.n64", "-e", "demo.elf", "spec"];
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let result = dir.run(tool, &args);
+    assert!(
+        result.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    stdout(result);
+    let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+    // The JAL encoding includes the real 0x80200000 destination, not the measurement value.
+    assert_eq!(&rom[0x1040..0x1044], &0x0c08_0000_u32.to_be_bytes());
+    for name in ["first.elf", "second.elf"] {
+        let symbols = stdout(dir.run("mips64-elf-nm", &["-P", name]));
+        let stack = symbols
+            .lines()
+            .find(|line| line.starts_with("_BootStack "))
+            .unwrap();
+        let address = u64::from_str_radix(stack.split_whitespace().nth(2).unwrap(), 16).unwrap();
+        assert_eq!(address as u32, 0x8021_0010);
+    }
+
+    dir.write(
+        "spec",
+        spec.replace("stack _poolSegmentEnd", "stack _poolSegmentEnd + 4"),
+    );
+    let result = dir.run(tool, &args);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("BOOT stack must be 8-byte aligned"));
+    assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
 fn rom_end_excludes_alignment_after_the_last_raw_asset() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);

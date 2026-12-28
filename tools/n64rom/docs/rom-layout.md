@@ -16,7 +16,9 @@ Read this when changing the linker script, startup code, or ROM writer.
   BOOT goes before the other segments in the ROM even if a wave lists it later.
   The other segments keep their wave order.
 - In a multi-wave spec, GNU ld links each wave separately so the overlays can reuse symbol names.
-  The first link measures segment sizes and RAM addresses. The second uses a common set of ROM offsets,
+  The first link measures segment sizes and RAM addresses. It can defer a relocation overflow or stack
+  check that depends on a cross-wave address. The final link resolves those addresses and checks them.
+  The final link uses a common set of ROM offsets,
   assigned in order of first appearance. Shared segments must have the same RAM layout and ROM bytes
   in every wave that includes them. Cross-wave references use the generated segment symbols.
 - `_RomEnd` points just past the last byte stored by the linker, before cartridge padding.
