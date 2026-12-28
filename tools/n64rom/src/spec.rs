@@ -6,7 +6,7 @@ pub mod linker;
 use std::borrow::Cow;
 use std::fmt;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Segment,
     Wave,
@@ -25,6 +25,51 @@ impl Kind {
             Self::Segment => "endseg",
             Self::Wave => "endwave",
         }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keyword {
+    Begin(Kind),
+    End(Kind),
+    Name,
+    Include,
+    Flags,
+    Entry,
+    Stack,
+    Address,
+    Number,
+    After,
+    Align,
+    Lba,
+    MaxSize,
+}
+
+impl Keyword {
+    // The line splitter and the parser must agree on which words start statements.
+    fn from_word(word: &str) -> Option<Self> {
+        Some(match word {
+            "beginseg" => Self::Begin(Kind::Segment),
+            "endseg" => Self::End(Kind::Segment),
+            "beginwave" => Self::Begin(Kind::Wave),
+            "endwave" => Self::End(Kind::Wave),
+            "name" => Self::Name,
+            "include" => Self::Include,
+            "flags" => Self::Flags,
+            "entry" => Self::Entry,
+            "stack" => Self::Stack,
+            "address" => Self::Address,
+            "number" => Self::Number,
+            "after" => Self::After,
+            "align" => Self::Align,
+            "lba" => Self::Lba,
+            "maxsize" => Self::MaxSize,
+            _ => return None,
+        })
+    }
+
+    fn takes_value(self) -> bool {
+        !matches!(self, Self::Begin(_) | Self::End(_))
     }
 }
 
@@ -97,15 +142,19 @@ impl<'a> Block<'a> {
         self.error_at(self.placement_location.unwrap_or(self.location), message)
     }
 
-    fn directive(
+    fn apply_directive(
         &mut self,
         location: Location<'a>,
+        directive: Option<Keyword>,
         keyword: &str,
         value: &'a str,
     ) -> Result<(), String> {
-        match keyword {
-            "name" => set_once(&mut self.name, spec_string(value)?, keyword),
-            "include" => {
+        let Some(directive) = directive else {
+            return Err(format!("unknown directive {keyword:?}"));
+        };
+        match directive {
+            Keyword::Name => set_once(&mut self.name, spec_string(value)?, keyword),
+            Keyword::Include => {
                 self.includes.push(Include {
                     location,
                     name: spec_string(value)?,
@@ -113,42 +162,42 @@ impl<'a> Block<'a> {
                 Ok(())
             }
             _ if self.kind == Kind::Wave => Err(format!("unknown directive {keyword:?}")),
-            "flags" => set_once(&mut self.segment.flags, required(value)?, keyword),
-            "entry" => set_once(&mut self.segment.entry, required(value)?, keyword),
-            "stack" => set_once(&mut self.segment.stack, required(value)?, keyword),
-            "address" => set_once(
+            Keyword::Flags => set_once(&mut self.segment.flags, required(value)?, keyword),
+            Keyword::Entry => set_once(&mut self.segment.entry, required(value)?, keyword),
+            Keyword::Stack => set_once(&mut self.segment.stack, required(value)?, keyword),
+            Keyword::Address => set_once(
                 &mut self.segment.placement,
                 Placement::Address(directive_number(keyword, value)?),
                 "address, number or after",
             ),
-            "number" => set_once(
+            Keyword::Number => set_once(
                 &mut self.segment.placement,
                 Placement::Number(directive_number(keyword, value)?),
                 "address, number or after",
             ),
-            "after" => set_once(
+            Keyword::After => set_once(
                 &mut self.segment.placement,
                 Placement::After(spec_string(value)?),
                 "address, number or after",
             ),
-            "align" => set_once(
+            Keyword::Align => set_once(
                 &mut self.segment.align,
                 directive_number(keyword, value)?,
                 keyword,
             ),
-            "lba" => set_once(
+            Keyword::Lba => set_once(
                 &mut self.segment.lba,
                 directive_number(keyword, value)?,
                 keyword,
             ),
-            "maxsize" => {
+            Keyword::MaxSize => {
                 let value = directive_number(keyword, value)?;
                 if value == 0 {
                     return Err("maxsize must be positive".into());
                 }
                 set_once(&mut self.segment.maxsize, value, keyword)
             }
-            _ => Err(format!("unknown directive {keyword:?}")),
+            Keyword::Begin(_) | Keyword::End(_) => Err(format!("unknown directive {keyword:?}")),
         }
     }
 }
@@ -219,9 +268,10 @@ pub fn parse<'a>(source: &'a str, file: &'a str) -> Result<Spec<'a>, String> {
     }) {
         let (keyword, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let value = value.trim_start();
+        let parsed_keyword = Keyword::from_word(keyword);
 
         if let Some(block) = &mut current {
-            if keyword == block.kind.end() {
+            if parsed_keyword == Some(Keyword::End(block.kind)) {
                 if !value.is_empty() {
                     return Err(
                         block.error_at(location, format_args!("unexpected text after {keyword}"))
@@ -240,23 +290,25 @@ pub fn parse<'a>(source: &'a str, file: &'a str) -> Result<Spec<'a>, String> {
                 }
                 blocks.extend(current.take());
             } else {
-                if matches!(keyword, "beginseg" | "beginwave" | "endseg" | "endwave") {
+                if matches!(parsed_keyword, Some(Keyword::Begin(_) | Keyword::End(_))) {
                     return Err(block.error_at(
                         location,
                         format_args!("expected {} before {keyword}", block.kind.end()),
                     ));
                 }
                 block
-                    .directive(location, keyword, value)
+                    .apply_directive(location, parsed_keyword, keyword, value)
                     .map_err(|error| block.error_at(location, error))?;
-                if matches!(keyword, "address" | "number" | "after") {
+                if matches!(
+                    parsed_keyword,
+                    Some(Keyword::Address | Keyword::Number | Keyword::After)
+                ) {
                     block.placement_location = Some(location);
                 }
             }
         } else {
-            let kind = match (keyword, value) {
-                ("beginseg", "") => Kind::Segment,
-                ("beginwave", "") => Kind::Wave,
+            let kind = match (parsed_keyword, value) {
+                (Some(Keyword::Begin(kind)), "") => kind,
                 _ => {
                     return Err(location
                         .error(format_args!("expected beginseg or beginwave, got {line:?}")));
@@ -315,19 +367,13 @@ fn statements(line: &str) -> Vec<&str> {
             if needs_value {
                 needs_value = false;
             } else {
-                let keyword = line[index..].split_whitespace().next().unwrap();
-                let takes_value = match keyword {
-                    "beginseg" | "beginwave" | "endseg" | "endwave" => Some(false),
-                    "name" | "flags" | "include" | "address" | "number" | "after" | "align"
-                    | "maxsize" | "lba" | "entry" | "stack" => Some(true),
-                    _ => None,
-                };
-                if let Some(takes_value) = takes_value {
+                let word = line[index..].split_whitespace().next().unwrap();
+                if let Some(keyword) = Keyword::from_word(word) {
                     if index != 0 {
                         statements.push(line[start..index].trim_end());
                         start = index;
                     }
-                    needs_value = takes_value;
+                    needs_value = keyword.takes_value();
                 }
             }
         }
@@ -488,6 +534,39 @@ mod tests {
         assert_eq!(
             spec.to_string(),
             "segment include\n\nwave demo\n  include: include\n"
+        );
+    }
+
+    #[test]
+    fn splits_compact_directives_without_consuming_keyword_values() {
+        let line = concat!(
+            r#"beginseg name endwave flags BOOT OBJECT include "endseg a.o" "#,
+            "address 0x80000400 align 16 maxsize 64 lba 3 entry entry stack stack endseg",
+        );
+        assert_eq!(
+            statements(line),
+            [
+                "beginseg",
+                "name endwave",
+                "flags BOOT OBJECT",
+                r#"include "endseg a.o""#,
+                "address 0x80000400",
+                "align 16",
+                "maxsize 64",
+                "lba 3",
+                "entry entry",
+                "stack stack",
+                "endseg",
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_segment_directives_in_compact_waves() {
+        let error = parse("beginwave name demo align 16 endwave", "demo.spec").unwrap_err();
+        assert_eq!(
+            error,
+            "demo.spec:1: wave \"demo\": unknown directive \"align\""
         );
     }
 
