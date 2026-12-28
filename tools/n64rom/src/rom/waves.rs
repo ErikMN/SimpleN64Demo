@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{CODE_START, IPL3_START, LinkTools, MAX_SIZE, boot_path, image, read_limited};
-use crate::spec::linker::{StartupPlacement, Wave, WaveRom};
+use crate::spec::linker::{BOOT_LOAD_SIZE, StartupPlacement, Wave, WaveRom};
 use crate::{elf, output};
 
 const ROM_SYMBOLS: [&str; 2] = ["RomStart", "RomEnd"];
@@ -166,6 +166,14 @@ fn measure_rom_layout<'a>(
         )?;
         startup_overlaps |= linked.startup_overlaps;
         let symbols = read_linked_symbols(tools.directory)?;
+        // The measurement link can retain an ELF despite a failed assertion.
+        // Never select a startup placement whose BOOT data cannot be loaded.
+        if rom_range(&symbols, boot_segment)?.end > CODE_START as u32 + BOOT_LOAD_SIZE {
+            return Err(format!(
+                "wave {:?}: BOOT data exceeds the initial 1 MiB ROM load",
+                wave.name
+            ));
+        }
         plan.add_wave(wave, &symbols)?;
     }
     Ok((plan, startup_overlaps))

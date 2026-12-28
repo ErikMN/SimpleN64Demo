@@ -9,7 +9,7 @@ use super::{Block, Kind, Placement, Spec, number};
 use crate::elf::{MAX_RDRAM, OutputSection, rdram_range};
 
 const STARTUP_ADDRESS: u32 = 0x8000_0400;
-const BOOT_LOAD_SIZE: u32 = 1024 * 1024;
+pub(crate) const BOOT_LOAD_SIZE: u32 = 1024 * 1024;
 // Leave room below BOOT for the 64-byte startup and the SDK's boot parameters and NMI buffer.
 const MIN_BOOT_OFFSET: u32 = 0x400;
 const STARTUP_SPACE: u32 = 64;

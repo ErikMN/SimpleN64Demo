@@ -429,7 +429,7 @@ fn cross_wave_jump_and_stack_use_real_addresses_in_the_final_link() {
     for (name, source) in [
         (
             "boot",
-            ".text\n.globl boot\nboot:\n jal _levelSegmentTextStart\n nop\n",
+            ".text\n.set noreorder\n.globl boot\nboot:\n.rept 25\n jal _levelSegmentTextStart\n nop\n.endr\n",
         ),
         ("level", ".text\n nop\n"),
         ("pool", ".bss\n.space 16\n"),
@@ -466,7 +466,10 @@ fn cross_wave_jump_and_stack_use_real_addresses_in_the_final_link() {
     stdout(result);
     let rom = fs::read(dir.0.join("demo.n64")).unwrap();
     // The JAL encoding includes the real 0x80200000 destination, not the measurement value.
-    assert_eq!(&rom[0x1040..0x1044], &0x0c08_0000_u32.to_be_bytes());
+    for call in 0..25 {
+        let start = 0x1040 + call * 8;
+        assert_eq!(&rom[start..start + 4], &0x0c08_0000_u32.to_be_bytes());
+    }
     for name in ["first.elf", "second.elf"] {
         let symbols = stdout(dir.run("mips64-elf-nm", &["-P", name]));
         let stack = symbols
@@ -484,6 +487,15 @@ fn cross_wave_jump_and_stack_use_real_addresses_in_the_final_link() {
     let result = dir.run(tool, &args);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("BOOT stack must be 8-byte aligned"));
+    assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
+    // This jump cannot reach the resolved target in a different address region.
+    dir.write(
+        "spec",
+        spec.replace("address 0x80200000", "address 0xa0200000"),
+    );
+    let result = dir.run(tool, &args);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("R_MIPS_26"));
     assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
 }
 

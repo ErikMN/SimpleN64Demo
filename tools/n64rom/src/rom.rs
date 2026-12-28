@@ -282,8 +282,10 @@ impl LinkTools<'_> {
             .arg(&script)
             .arg("-o")
             .arg(&elf);
-        let provisional = rom.and_then(spec::linker::WaveRom::provisional_symbols);
-        run_wave_link(&mut linker, &elf, provisional, self.quiet)?;
+        let measure = rom
+            .and_then(spec::linker::WaveRom::provisional_symbols)
+            .is_some();
+        run_wave_link(&mut linker, &elf, measure, self.quiet)?;
         let elf = read_limited(&elf, 2 * MAX_SIZE)?;
         // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
         let startup_overlaps = elf::validate(&elf, &layout.sections, *overlap)?;
@@ -315,56 +317,38 @@ impl LinkTools<'_> {
 fn run_wave_link(
     linker: &mut Command,
     elf: &Path,
-    provisional: Option<&[(String, u32)]>,
+    measure: bool,
     quiet: bool,
 ) -> Result<(), String> {
-    if provisional.is_none() && !quiet {
+    if !measure && !quiet {
         return run(linker);
     }
-    if provisional.is_some() {
-        // ld can write section layouts even if a jump cannot yet reach a temporary address.
-        // Never reuse a previous wave's ELF or allow this option in a final link.
+    if measure {
+        // This link supplies section sizes and addresses only. The final link is
+        // strict and must not extract bytes from this temporary ELF.
         match fs::remove_file(elf) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(format!("{}: {error}", elf.display())),
         }
-        linker.arg("--noinhibit-exec").env("LC_ALL", "C");
+        linker.arg("--noinhibit-exec");
     }
     let output = linker
         .output()
         .map_err(|error| format!("mips64-elf-ld: {error}"))?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    // GNU ld can return success with diagnostics under --noinhibit-exec.
-    // Only defer overflows on known placeholder symbols, not undefined names,
-    // unrelated relocations, or linker-script assertions.
-    let valid_diagnostics = provisional.is_none_or(|symbols| {
-        stderr.lines().all(|line| {
-            line.trim().is_empty()
-                || (line.contains(": in function `") && line.ends_with("':"))
-                || line
-                    .split_once("relocation truncated to fit: ")
-                    .is_some_and(|(_, detail)| {
-                        detail
-                            .rsplit_once('`')
-                            .and_then(|(_, symbol)| symbol.strip_suffix('\''))
-                            .is_some_and(|symbol| symbols.iter().any(|(name, _)| name == symbol))
-                    })
-        })
-    });
-    if output.status.success() && valid_diagnostics {
+    if output.status.success() && elf.is_file() {
         return Ok(());
     }
-    if !quiet && !stderr.is_empty() {
-        eprint!("{stderr}");
+    if !quiet {
+        eprint!("{}", String::from_utf8_lossy(&output.stderr));
     }
+    let stage = if measure {
+        "wave measurement"
+    } else {
+        "trial placement"
+    };
     Err(format!(
-        "mips64-elf-ld failed during {}",
-        if provisional.is_some() {
-            "wave measurement"
-        } else {
-            "trial placement"
-        }
+        "mips64-elf-ld did not produce an ELF during {stage}"
     ))
 }
 
