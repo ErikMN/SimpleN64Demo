@@ -85,6 +85,10 @@ make -C SimpleN64Demo run
 
 ### [OPTIONAL] Building toolchain natively on host
 
+The [cross-compiler script](tools/build-cross-compiler.sh) builds Binutils 2.34 and GCC 10.1 with the O32 runtime.
+It uses your installed GNU Make. The target settings follow the [original n64chain build](https://github.com/tj90241/n64chain/blob/4271171/tools/build-posix64-toolchain.sh),
+but setup does not clone that repository or build its homebrew tools.
+
 **⚠️ NOTE: This might not work on modern distros with new versions of GCC.**
 
 For Debian/Ubuntu/Fedora run:

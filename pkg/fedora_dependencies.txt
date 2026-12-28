@@ -15,3 +15,4 @@ p7zip
 p7zip-plugins
 texinfo
 wget
+xz

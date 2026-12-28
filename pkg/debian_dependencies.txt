@@ -12,3 +12,4 @@ libopenal-dev
 p7zip-full
 texinfo
 wget
+xz-utils

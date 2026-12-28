@@ -18,7 +18,6 @@
 #
 # Sources:
 #   https://ultra64.ca/resources/software/
-#   https://github.com/tj90241/n64chain
 #   https://github.com/n64dev/cen64
 #   https://github.com/gopher64/gopher64
 #
@@ -60,8 +59,6 @@ PIF_URL="https://archive.org/download/mame-0.221-roms-merged/aleck64.zip/pifdata
 # Build the cross-compiler once and record its completion separately from
 # the full setup so an SDK or emulator failure does not force a rebuild.
 build_toolchain() {
-  local build_script="$N64_TOOL_CHAIN/tools/build-posix64-toolchain.sh"
-
   # Older setups only have the marker for the full installation.
   if { [ -f "$N64_TOOL_CHAIN/.cross_compiler_built" ] || [ -f "$N64_TOOL_CHAIN/.toolchain_built" ]; } &&
     [ -x "$N64_TOOL_CHAIN/tools/bin/mips64-elf-gcc" ] && [ -x "$N64_TOOL_CHAIN/tools/bin/mips64-elf-ld" ]; then
@@ -70,32 +67,10 @@ build_toolchain() {
   fi
 
   echo "${FMT_BOLD}${FMT_GREEN}*** Build N64 toolchain${FMT_RESET}"
-  if [ ! -f "$build_script" ]; then
-    git clone https://github.com/tj90241/n64chain.git "$N64_TOOL_CHAIN"
-  fi
-
-  # Build the O32 compiler runtime alongside GCC. The upstream script only builds GCC.
-  local runtime_patch="$TOOLS_DIR/gcc-runtime.patch"
-  local -a apply_patch=(git -C "$N64_TOOL_CHAIN" --git-dir=/dev/null --work-tree=. apply --no-index)
-  if ! "${apply_patch[@]}" --reverse --check "$runtime_patch" 2>/dev/null; then
-    "${apply_patch[@]}" "$runtime_patch"
-  fi
-
-  # Use HTTPS for GNU source downloads in older n64chain checkouts.
-  sed -i -e 's/BINUTILS="ftp:/BINUTILS="https:/' \
-    -e 's/GCC="ftp:/GCC="https:/' -e 's/MAKE="ftp:/MAKE="https:/' "$build_script"
-
-  "$build_script" || {
+  "$TOOLS_DIR/build-cross-compiler.sh" "$N64_TOOL_CHAIN/tools" || {
     echo "${FMT_RED}*** Failed to build N64 toolchain${FMT_RESET}" >&2
     return 1
   }
-  local runtime
-  if ! runtime=$("$N64_TOOL_CHAIN/tools/bin/mips64-elf-gcc" -mabi=32 -march=vr4300 -print-libgcc-file-name) ||
-    [[ "$runtime" != /* || ! -s "$runtime" ]]; then
-    echo "${FMT_RED}*** The N64 cross-compiler did not install its O32 libgcc.a${FMT_RESET}" >&2
-    return 1
-  fi
-
   # Keep the compiler on retry even if the SDK or an emulator fails later.
   touch "$N64_TOOL_CHAIN/.cross_compiler_built"
 }

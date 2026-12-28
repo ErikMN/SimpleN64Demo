@@ -1,5 +1,2 @@
 # Keep the original SDK line endings in the patch context.
 tools/n64rom/tests/sdk-linux.patch -text -whitespace
-
-# Keep unified-diff context lines in the upstream build patch.
-tools/gcc-runtime.patch -whitespace
