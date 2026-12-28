@@ -332,7 +332,8 @@ pub fn emit_wave(
     if let Some(end) = rom.and_then(|rom| rom.rom_end) {
         writeln!(script, "  _RomEnd = 0x{end:08x};").unwrap();
     } else {
-        script.push_str("  _RomEnd = _rom;\n");
+        // _rom may already be aligned for another segment. Only stored bytes count.
+        writeln!(script, "  _RomEnd = _n64romUsedEnd{};", segments.len()).unwrap();
     }
     script.push_str("  /DISCARD/ : { *(.eh_frame .MIPS.abiflags .mdebug .debug_aranges) }\n}\n");
     Ok(Layout {

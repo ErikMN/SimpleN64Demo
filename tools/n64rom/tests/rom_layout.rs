@@ -410,6 +410,48 @@ beginwave name "after.elf" include "boot" include "second" include "asset" endwa
 }
 
 #[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn rom_end_excludes_alignment_after_the_last_raw_asset() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write("boot.s", ".text\n.globl boot\nboot:\n .word _RomEnd\n");
+    dir.write("tail.bin", vec![0x5a; 0x100008]);
+    let spec = concat!(
+        "beginseg name boot flags BOOT OBJECT entry boot stack 0x80020000 include boot.o endseg\n",
+        "beginseg name tail flags RAW include tail.bin endseg\n",
+        "beginwave name first.elf include boot include tail endwave\n",
+    );
+    stdout(dir.run(
+        "mips64-elf-as",
+        &["-EB", "-march=vr4300", "-mabi=32", "-o", "boot.o", "boot.s"],
+    ));
+    let build = |spec: &str| {
+        dir.write("spec", spec);
+        stdout(dir.run(
+            env!("CARGO_BIN_EXE_n64rom"),
+            &["build", "-r", "demo.n64", "-e", "demo.elf", "spec"],
+        ));
+        let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+        let symbols = stdout(dir.run("mips64-elf-nm", &["-P", "demo.elf"]));
+        let end = symbols
+            .lines()
+            .find(|line| line.starts_with("_RomEnd "))
+            .unwrap();
+        assert_eq!(
+            usize::from_str_radix(end.split_whitespace().nth(2).unwrap(), 16).unwrap(),
+            rom.len()
+        );
+        assert_eq!(rom.last(), Some(&0x5a));
+        rom
+    };
+    let single = build(spec);
+    let multiple = build(&format!(
+        "{spec}beginwave name second.elf include boot include tail endwave"
+    ));
+    assert_eq!(single, multiple);
+}
+
+#[test]
 fn checks_the_full_boot_transfer_in_physical_ram() {
     let dir = Fixture::new();
     let tool = env!("CARGO_BIN_EXE_n64rom");
