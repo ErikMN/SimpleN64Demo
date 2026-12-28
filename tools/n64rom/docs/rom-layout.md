@@ -82,8 +82,16 @@ Use `-m` on the actual build to see the final GNU ld map. Inspect the resulting 
 For a layout change, build both demos, check the ELF and ROM offsets, then boot the ROMs.
 A successful link does not prove that the game will run.
 
-The [Nintendo makerom manual][makerom] describes the spec format.
-The [GNU ld manual][ld] explains how `AT(...)` sets the load address.
+## References
+
+- The [Nintendo makerom manual][makerom] describes the original spec syntax, segments, and waves.
+  It documents the IRIX tool, not every behavior of the Windows KMC MILD executable.
+- The [GNU ld load-address documentation][ld] explains how `AT(...)` separates an output section's RAM address
+  from its load address.
+- The [GNU objcopy manual][objcopy] explains how to select ELF sections and extract their bytes into a raw binary.
+
+See the [boot data source in the README](../README.md#sources) for the installer's `boot.6102`.
 
 [makerom]: https://ultra64.ca/files/documentation/online-manuals/man/n64man/tools/makerom.html
 [ld]: https://sourceware.org/binutils/docs/ld/Output-Section-LMA.html
+[objcopy]: https://sourceware.org/binutils/docs/binutils/objcopy.html

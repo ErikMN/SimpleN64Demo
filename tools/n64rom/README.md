@@ -176,4 +176,12 @@ The command prints the path to `report.txt` and the per-demo logs.
 Status colors appear only in the terminal. Set `NO_COLOR=1` to turn them off.
 It exits nonzero unless every selected demo passes.
 
-See [ROM layout notes](docs/rom-layout.md) for what to check when changing the linker or ROM writer.
+## Sources
+
+Hudson/KMC MILD 1.01 and MAKEMASK 2.02 from the SDK are the original tools used in the comparison above. </br>
+[spicy](https://github.com/trhodeos/spicy) is another compatibility reference, not a build dependency.
+
+The installer fetches `boot.6102` from [trhodeos/makemask v0.2.2](https://github.com/trhodeos/makemask/releases/tag/v0.2.2)
+and checks its SHA-256 hash. It uses only the boot data, not the `makemask` executable in that release.
+
+See the [ROM layout notes](docs/rom-layout.md) for the SDK spec and GNU tool references used when changing the builder.
