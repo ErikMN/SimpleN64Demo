@@ -282,10 +282,10 @@ impl LinkTools<'_> {
             .arg(&script)
             .arg("-o")
             .arg(&elf);
-        let measure = rom
+        let has_provisional_symbols = rom
             .and_then(spec::linker::WaveRom::provisional_symbols)
             .is_some();
-        run_wave_link(&mut linker, &elf, measure, self.quiet)?;
+        run_wave_link(&mut linker, &elf, has_provisional_symbols, self.quiet)?;
         let elf = read_limited(&elf, 2 * MAX_SIZE)?;
         // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
         let startup_overlaps = elf::validate(&elf, &layout.sections, *overlap)?;
@@ -317,13 +317,15 @@ impl LinkTools<'_> {
 fn run_wave_link(
     linker: &mut Command,
     elf: &Path,
-    measure: bool,
+    has_provisional_symbols: bool,
     quiet: bool,
 ) -> Result<(), String> {
-    if !measure && !quiet {
+    // Quiet trials hide diagnostics for a placement we may discard. Only
+    // provisional symbols let the linker keep an incomplete ELF.
+    if !has_provisional_symbols && !quiet {
         return run(linker);
     }
-    if measure {
+    if has_provisional_symbols {
         // This link supplies section sizes and addresses only. The final link is
         // strict and must not extract bytes from this temporary ELF.
         match fs::remove_file(elf) {
@@ -342,7 +344,7 @@ fn run_wave_link(
     if !quiet {
         eprint!("{}", String::from_utf8_lossy(&output.stderr));
     }
-    let stage = if measure {
+    let stage = if has_provisional_symbols {
         "wave measurement"
     } else {
         "trial placement"

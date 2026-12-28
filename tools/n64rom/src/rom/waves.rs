@@ -271,27 +271,31 @@ fn segment_names<'a>(waves: &[Wave<'a>]) -> Vec<&'a str> {
 
 fn other_wave_symbols(
     wave: &Wave<'_>,
-    names: &[&str],
-    values: Option<&Symbols>,
+    segment_names: &[&str],
+    resolved: Option<&Symbols>,
 ) -> Vec<(String, u32)> {
     let local: HashSet<_> = wave.segments().map(|(name, _)| name).collect();
-    names
-        .iter()
-        .filter(|name| !local.contains(*name))
-        .flat_map(|name| {
-            ROM_SYMBOLS
-                .into_iter()
-                .chain(RAM_SYMBOLS)
-                .filter_map(move |suffix| {
-                    let symbol = segment_symbol(name, suffix);
-                    let value = match values {
-                        Some(values) => *values.get(&symbol)?,
-                        None => 0,
+    let mut external = Vec::new();
+    for &name in segment_names {
+        if local.contains(name) {
+            continue;
+        }
+        for suffix in ROM_SYMBOLS.into_iter().chain(RAM_SYMBOLS) {
+            let symbol = segment_symbol(name, suffix);
+            let value = match resolved {
+                // In the final link, only supply symbols the owning wave actually defined.
+                Some(values) => {
+                    let Some(&value) = values.get(&symbol) else {
+                        continue;
                     };
-                    Some((symbol, value))
-                })
-        })
-        .collect()
+                    value
+                }
+                None => 0, // Placeholder for the measurement link.
+            };
+            external.push((symbol, value));
+        }
+    }
+    external
 }
 
 type Symbols = HashMap<String, u32>;
