@@ -462,7 +462,9 @@ fn checks_the_full_boot_transfer_in_physical_ram() {
         ("0xa0700040", None),
         ("0x80700050", Some("does not fit in RDRAM")),
         ("0x80780000", Some("does not fit in RDRAM")),
-        ("0xa0000340", Some("overlaps the boot parameters")),
+        ("0xa0000340", Some("boot parameters and NMI buffer")),
+        ("0x80000360", Some("boot parameters and NMI buffer")),
+        ("0xa0000360", Some("boot parameters and NMI buffer")),
     ] {
         dir.write(
             "spec",

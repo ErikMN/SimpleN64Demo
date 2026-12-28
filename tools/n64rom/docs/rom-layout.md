@@ -7,7 +7,7 @@ Read this when changing the linker script, startup code, or ROM writer.
   For fixed BOOT, startup loads just before it so the initial copy does not waste space on a gap.
   The ROM header uses the startup address from the linked ELF.
   The initialized BOOT data has to fit in the initial 1 MiB copy.
-  The whole copy must fit in physical RAM without overwriting the boot parameters.
+  The whole copy must fit in physical RAM without overwriting the boot parameters or the NMI buffer.
   BOOT goes before the other segments in the ROM even if a wave lists it later.
   The other segments keep their wave order.
 - In a multi-wave spec, GNU ld links each wave separately so the overlays can reuse symbol names.

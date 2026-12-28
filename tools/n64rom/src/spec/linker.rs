@@ -10,8 +10,8 @@ use crate::elf::{MAX_RDRAM, OutputSection, rdram_range};
 
 const STARTUP_ADDRESS: u32 = 0x8000_0400;
 const BOOT_LOAD_SIZE: u32 = 1024 * 1024;
-// IPL3 writes boot parameters at physical 0x300 through 0x31b before jumping to startup.
-const BOOT_PARAMETERS_END: u32 = 0x31c;
+// Leave room below BOOT for the 64-byte startup and the SDK's boot parameters and NMI buffer.
+const MIN_BOOT_OFFSET: u32 = 0x400;
 const STARTUP_SPACE: u32 = 64;
 const ROM_START: usize = crate::rom::CODE_START;
 
@@ -137,24 +137,26 @@ pub fn emit_wave(
     // IPL3 loads from the header entry address. For a fixed BOOT address, put
     // startup just before BOOT so an empty gap does not consume the load window.
     let startup_address = match boot.segment.placement {
-        Some(Placement::Address(address)) if address < STARTUP_ADDRESS => {
-            return Err(boot.placement_error(format_args!(
-                "BOOT address {address:#010x} must be at least {STARTUP_ADDRESS:#010x}"
-            )));
+        Some(Placement::Address(address)) => {
+            let boot_range = rdram_range(address, 1).ok_or_else(|| {
+                boot.placement_error(format_args!(
+                    "BOOT address {address:#010x} is outside RDRAM"
+                ))
+            })?;
+            if boot_range.start < MIN_BOOT_OFFSET {
+                return Err(boot.placement_error(format_args!(
+                    "BOOT address {address:#010x} must be at physical offset {MIN_BOOT_OFFSET:#x} or later to protect the boot parameters and NMI buffer"
+                )));
+            }
+            address - STARTUP_SPACE
         }
-        Some(Placement::Address(address)) => address - STARTUP_SPACE,
         _ => STARTUP_ADDRESS,
     };
-    let load_range = rdram_range(startup_address, BOOT_LOAD_SIZE).ok_or_else(|| {
+    rdram_range(startup_address, BOOT_LOAD_SIZE).ok_or_else(|| {
         boot.placement_error(format_args!(
             "initial 1 MiB ROM load at {startup_address:#010x} does not fit in RDRAM"
         ))
     })?;
-    if load_range.start < BOOT_PARAMETERS_END {
-        return Err(boot.placement_error(format_args!(
-            "initial ROM load at {startup_address:#010x} overlaps the boot parameters"
-        )));
-    }
 
     let mut script = format!(
         "ENTRY(_start)\n\nSECTIONS\n{{\n\
