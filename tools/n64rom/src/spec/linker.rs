@@ -65,6 +65,11 @@ pub struct Wave<'a> {
 }
 
 impl<'a> Wave<'a> {
+    pub fn boot_segment_name(&self) -> &'a str {
+        // Wave construction validates that BOOT exists and puts it first.
+        self.segments[0].name.unwrap()
+    }
+
     pub fn segments(&self) -> impl Iterator<Item = (&'a str, u32)> + '_ {
         self.segments
             .iter()
@@ -82,8 +87,8 @@ impl<'a> Wave<'a> {
 }
 
 pub struct WaveRom<'a> {
-    pub offsets: &'a HashMap<&'a str, u32>,
-    pub foreign_symbols: &'a [(String, u32)],
+    pub rom_offsets: &'a HashMap<&'a str, u32>,
+    pub other_wave_symbols: &'a [(String, u32)],
 }
 
 pub fn emit_with_startup(
@@ -155,7 +160,7 @@ pub fn emit_wave(
     );
 
     if let Some(rom) = rom {
-        for (name, value) in rom.foreign_symbols {
+        for (name, value) in rom.other_wave_symbols {
             writeln!(script, "  PROVIDE({name} = 0x{value:08x});").unwrap();
         }
     }
@@ -180,7 +185,7 @@ pub fn emit_wave(
                 "align must be a power of two of at least 16 bytes, got {align}"
             )));
         }
-        let global_offset = rom.and_then(|rom| rom.offsets.get(name));
+        let global_offset = rom.and_then(|rom| rom.rom_offsets.get(name));
         if let Some(offset) = global_offset {
             writeln!(script, "  _rom = 0x{offset:08x};").unwrap();
         }

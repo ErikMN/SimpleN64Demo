@@ -30,62 +30,40 @@ pub(super) fn build(
     waves: &[Wave<'_>],
     (rom_file, elf_file): (&Path, &Path),
     destinations: &[PathBuf],
-    minimum: usize,
+    minimum_rom_bytes: usize,
     print_map: bool,
     overlap: &elf::RamOverlap,
 ) -> Result<(), String> {
-    let names = segment_names(waves);
-    let boot = waves[0].segments().next().unwrap().0;
-    let mut plan = Plan::default();
+    let segment_names = segment_names(waves);
+    let boot_segment = waves[0].boot_segment_name();
+    let plan = measure_rom_layout(tools, waves, &segment_names, boot_segment)?;
 
-    // Link each wave once to measure its segments. References to other waves
-    // use placeholder values here, so none of these bytes go into the ROM.
-    for wave in waves {
-        if wave.segments().next().unwrap().0 != boot {
-            return Err(format!(
-                "wave {:?}: all waves must share the same BOOT segment",
-                wave.name
-            ));
-        }
-        let foreign = foreign_symbols(wave, &names, None);
-        tools.link(
-            wave,
-            Some(&WaveRom {
-                offsets: &HashMap::new(),
-                foreign_symbols: &foreign,
-            }),
-            false,
-            &elf::RamOverlap::Ignore,
-        )?;
-        let symbols = read_symbols(tools.directory)?;
-        plan.add_wave(wave, &symbols)?;
-    }
-
-    let mut payload = vec![0; plan.end as usize - CODE_START];
-    let mut entry = None;
-    let mut seen = HashSet::new();
-    let mut files = Vec::new();
+    // The extracted payload starts after the header and boot code, at CODE_START.
+    let startup_end = plan.rom_offsets[boot_segment] as usize - CODE_START;
+    let mut payload = vec![0; plan.rom_end as usize - CODE_START];
+    let mut startup_entry = None;
+    let mut packed_segments = HashSet::new();
+    let mut wave_elfs = Vec::new();
     // Link again using the real ROM offsets for every wave. Shared segments
     // must resolve to the same bytes, since only one copy will be on cartridge.
     for (wave, destination) in waves.iter().zip(destinations) {
-        let foreign = foreign_symbols(wave, &names, Some(&plan.symbols));
+        let other_symbols = other_wave_symbols(wave, &segment_names, Some(&plan.symbols));
         let linked = tools.link(
             wave,
             Some(&WaveRom {
-                offsets: &plan.offsets,
-                foreign_symbols: &foreign,
+                rom_offsets: &plan.rom_offsets,
+                other_wave_symbols: &other_symbols,
             }),
             print_map,
             overlap,
         )?;
-        let symbols = read_symbols(tools.directory)?;
-        let bytes = tools.payload(linked.has_raw)?;
-        let startup_end = plan.offsets[boot] as usize - CODE_START;
-        let startup = bytes
+        let symbols = read_linked_symbols(tools.directory)?;
+        let wave_payload = tools.payload(linked.has_raw)?;
+        let startup = wave_payload
             .get(..startup_end)
             .ok_or("linked wave has no startup bytes")?;
         let address = elf::entry_address(&linked.elf)?;
-        if let Some(first) = entry {
+        if let Some(first) = startup_entry {
             if first != address || payload[..startup_end] != *startup {
                 return Err(format!(
                     "wave {:?}: startup differs from the first wave",
@@ -93,47 +71,84 @@ pub(super) fn build(
                 ));
             }
         } else {
-            entry = Some(address);
+            startup_entry = Some(address);
             payload[..startup_end].copy_from_slice(startup);
         }
         for (name, _) in wave.segments() {
-            plan.check_segment(wave.name, name, &symbols)?;
-            let range = rom_range(&symbols, name)?;
+            let range = plan.checked_rom_range(wave.name, name, &symbols)?;
             if range.is_empty() {
                 continue;
             }
             let start = range.start as usize - CODE_START;
             let end = range.end as usize - CODE_START;
-            let region = bytes.get(start..end).ok_or_else(|| {
+            let segment_bytes = wave_payload.get(start..end).ok_or_else(|| {
                 format!(
                     "wave {:?}: segment {name:?} is missing ROM bytes",
                     wave.name
                 )
             })?;
-            let packed = &mut payload[start..end];
-            if seen.insert(name) {
-                packed.copy_from_slice(region);
-            } else if packed != region {
+            let rom_region = &mut payload[start..end];
+            if packed_segments.insert(name) {
+                rom_region.copy_from_slice(segment_bytes);
+            } else if rom_region != segment_bytes {
                 return Err(format!(
                     "wave {:?}: shared segment {name:?} has different ROM bytes",
                     wave.name
                 ));
             }
         }
-        files.push((destination, linked.elf));
+        wave_elfs.push((destination, linked.elf));
     }
 
     let ipl3 = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
-    let rom = image(&ipl3, &payload, minimum, entry.ok_or("no linked wave")?)?;
-    let mut outputs: Vec<_> = files
+    let rom = image(
+        &ipl3,
+        &payload,
+        minimum_rom_bytes,
+        startup_entry.ok_or("no linked wave")?,
+    )?;
+    let mut outputs: Vec<_> = wave_elfs
         .iter()
         .map(|(path, elf)| (path.as_path(), elf.as_slice()))
         .collect();
-    if files[0].0.as_path() != elf_file {
-        outputs.push((elf_file, &files[0].1));
+    if wave_elfs[0].0.as_path() != elf_file {
+        outputs.push((elf_file, &wave_elfs[0].1));
     }
     outputs.push((rom_file, &rom));
     output::publish(&outputs)
+}
+
+fn measure_rom_layout<'a>(
+    tools: &LinkTools<'_>,
+    waves: &[Wave<'a>],
+    segment_names: &[&str],
+    boot_segment: &str,
+) -> Result<RomLayoutPlan<'a>, String> {
+    let mut plan = RomLayoutPlan::default();
+
+    // Link each wave once to measure its segments. References to other waves
+    // use placeholder values here, so none of these bytes go into the ROM.
+    for wave in waves {
+        if wave.boot_segment_name() != boot_segment {
+            return Err(format!(
+                "wave {:?}: all waves must share the same BOOT segment",
+                wave.name
+            ));
+        }
+        let other_symbols = other_wave_symbols(wave, segment_names, None);
+        tools.link(
+            wave,
+            Some(&WaveRom {
+                rom_offsets: &HashMap::new(),
+                other_wave_symbols: &other_symbols,
+            }),
+            false,
+            &elf::RamOverlap::Ignore,
+        )?;
+        let symbols = read_linked_symbols(tools.directory)?;
+        plan.add_wave(wave, &symbols)?;
+    }
+    Ok(plan)
 }
 
 pub(super) fn elf_destinations(
@@ -194,7 +209,7 @@ fn segment_names<'a>(waves: &[Wave<'a>]) -> Vec<&'a str> {
         .collect()
 }
 
-fn foreign_symbols(
+fn other_wave_symbols(
     wave: &Wave<'_>,
     names: &[&str],
     values: Option<&Symbols>,
@@ -225,7 +240,7 @@ fn segment_symbol(name: &str, suffix: &str) -> String {
     format!("_{name}Segment{suffix}")
 }
 
-fn read_symbols(directory: &Path) -> Result<Symbols, String> {
+fn read_linked_symbols(directory: &Path) -> Result<Symbols, String> {
     let output = Command::new("mips64-elf-nm")
         .args(["--defined-only", "-P"])
         .arg(directory.join("demo.elf"))
@@ -267,27 +282,27 @@ fn rom_range(symbols: &Symbols, name: &str) -> Result<Range<u32>, String> {
 }
 
 #[derive(Default)]
-struct Plan<'a> {
-    offsets: HashMap<&'a str, u32>,
+struct RomLayoutPlan<'a> {
+    rom_offsets: HashMap<&'a str, u32>,
     symbols: Symbols,
-    end: u32,
+    rom_end: u32,
 }
 
-impl<'a> Plan<'a> {
+impl<'a> RomLayoutPlan<'a> {
     fn add_wave(&mut self, wave: &Wave<'a>, measured: &Symbols) -> Result<(), String> {
         for (name, align) in wave.segments() {
             let range = rom_range(measured, name)?;
-            if let Some(&offset) = self.offsets.get(name) {
+            if let Some(&offset) = self.rom_offsets.get(name) {
                 self.check_layout(wave.name, name, measured, range.end - range.start, offset)?;
                 continue;
             }
 
             // Preserve the gap from startup to BOOT. After that, append each
             // segment at its first appearance and reuse that offset in later waves.
-            let offset = if self.offsets.is_empty() {
+            let offset = if self.rom_offsets.is_empty() {
                 range.start
             } else {
-                self.end
+                self.rom_end
                     .checked_next_multiple_of(align)
                     .ok_or("ROM offset overflow")?
             };
@@ -297,11 +312,11 @@ impl<'a> Plan<'a> {
                 .ok_or_else(|| {
                     format!("segment {name:?}: combined ROM exceeds {MAX_SIZE} bytes")
                 })?;
-            self.offsets.insert(name, offset);
+            self.rom_offsets.insert(name, offset);
             self.symbols
                 .insert(segment_symbol(name, "RomStart"), offset);
             self.symbols.insert(segment_symbol(name, "RomEnd"), end);
-            self.end = end;
+            self.rom_end = end;
             for suffix in RAM_SYMBOLS {
                 let key = segment_symbol(name, suffix);
                 if let Some(&value) = measured.get(&key) {
@@ -312,14 +327,20 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
-    fn check_segment(&self, wave: &str, name: &str, measured: &Symbols) -> Result<(), String> {
+    fn checked_rom_range(
+        &self,
+        wave: &str,
+        name: &str,
+        measured: &Symbols,
+    ) -> Result<Range<u32>, String> {
         let range = rom_range(measured, name)?;
-        if range.start != self.offsets[name] {
+        if range.start != self.rom_offsets[name] {
             return Err(format!(
                 "wave {wave:?}: segment {name:?} changed ROM offset after linking"
             ));
         }
-        self.check_layout(wave, name, measured, range.end - range.start, range.start)
+        self.check_layout(wave, name, measured, range.end - range.start, range.start)?;
+        Ok(range)
     }
 
     fn check_layout(
