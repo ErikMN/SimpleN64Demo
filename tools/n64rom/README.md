@@ -15,7 +15,7 @@ Then use the normal [demo build commands](../../README.md).
 To call it directly on Linux, first load the exported toolchain from the repo root:
 
 ```sh
-source ./init_n64_env.sh
+source ./tools/init_n64_env.sh
 ```
 
 In the same terminal, go to the directory with your spec and compiled object files, then run:
@@ -52,7 +52,7 @@ Save it as `spec` beside `boot.o` to use it with the build command above.
 ## Try an SDK Makefile
 
 Use a separate directory for the compatibility names so you do not overwrite existing tools.
-Load the toolchain first by running `source ./init_n64_env.sh` from the repo root.
+Load the toolchain first by running `source ./tools/init_n64_env.sh` from the repo root.
 Then run these commands from a copy of the SDK's `ultra/usr/src/pr/demos/onetri` directory:
 
 ```sh
@@ -145,7 +145,7 @@ The tests use small fixtures instead of SDK demo files.
 Run both commands from the repo root:
 
 ```sh
-source ./init_n64_env.sh
+source ./tools/init_n64_env.sh
 cargo test --manifest-path tools/n64rom/Cargo.toml --test rom_layout -- --ignored
 ```
 

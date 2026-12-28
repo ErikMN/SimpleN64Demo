@@ -571,7 +571,7 @@ fn object_path(path: &str, root: Option<&str>) -> Result<String, String> {
     let path = if path.contains("$(ROOT)") {
         let root = root
             .filter(|root| !root.is_empty())
-            .ok_or("ROOT is not set; source init_n64_env.sh before emitting the linker script")?;
+            .ok_or("ROOT is not set; source tools/init_n64_env.sh first")?;
         path.replace("$(ROOT)", root)
     } else {
         path.to_owned()

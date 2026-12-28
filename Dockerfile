@@ -17,20 +17,20 @@ RUN apt-get update && \
   xargs -a /opt/debian_dependencies.txt apt-get install -y -f --no-install-recommends && \
   apt-get clean && rm -rf /var/lib/apt/lists/*
 
-COPY setup_n64_toolchain.sh /opt/
+COPY tools/setup_n64_toolchain.sh /opt/tools/
 
-RUN chmod +x /opt/setup_n64_toolchain.sh
+RUN chmod +x /opt/tools/setup_n64_toolchain.sh
 
 # Set up the cross-compiler and SDK. The Rust stage supplies n64rom.
-RUN /opt/setup_n64_toolchain.sh --without-n64rom --without-gopher64
+RUN /opt/tools/setup_n64_toolchain.sh --without-n64rom --without-gopher64
 
 # Keep emulator version bumps out of the expensive toolchain layer.
 COPY tools/install-gopher64.sh /opt/tools/
 RUN /opt/tools/install-gopher64.sh /opt/n64chain/tools/bin
 
 # Copy the init script here so editing it does not rebuild the toolchain:
-COPY init_n64_env.sh /opt/
-RUN chmod +x /opt/init_n64_env.sh
+COPY tools/init_n64_env.sh /opt/tools/
+RUN chmod +x /opt/tools/init_n64_env.sh
 
 # Copy n64rom last so changes to it do not rebuild the cross-compiler.
 COPY --from=n64rom /out/ /opt/n64chain/tools/bin/

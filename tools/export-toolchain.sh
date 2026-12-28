@@ -13,10 +13,10 @@ FMT_RED=$(printf '\033[31m')
 FMT_BOLD=$(printf '\033[1m')
 FMT_RESET=$(printf '\033[0m')
 
-SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
+REPO_DIR="$(dirname "$(dirname "$(readlink -f "$0")")")"
 
 IMAGE_NAME="n64_tool_chain_img"
-OUT_DIR="$SCRIPT_DIR/n64chain"
+OUT_DIR="$REPO_DIR/n64chain"
 
 echo "${FMT_GREEN}${FMT_BOLD}*** Export N64 toolchain from Docker${FMT_RESET}"
 
@@ -29,7 +29,7 @@ fi
 if [ -f "${OUT_DIR}/.toolchain_built" ]; then
   echo "${FMT_YELLOW}*** Existing toolchain detected, refreshing n64rom${FMT_RESET}"
   docker build --target n64rom-export \
-    --output type=local,dest="${SCRIPT_DIR}" "${SCRIPT_DIR}"
+    --output type=local,dest="${REPO_DIR}" "${REPO_DIR}"
   exit 0
 fi
 
@@ -42,9 +42,9 @@ fi
 echo "${FMT_BLUE}*** Building and exporting toolchain using Docker${FMT_RESET}"
 
 docker build \
-  --output type=local,dest="${SCRIPT_DIR}" \
+  --output type=local,dest="${REPO_DIR}" \
   -t "${IMAGE_NAME}" \
-  "${SCRIPT_DIR}"
+  "${REPO_DIR}"
 
 echo "${FMT_GREEN}${FMT_BOLD}*** N64 toolchain exported successfully${FMT_RESET}"
 echo "${FMT_BLUE}Location: ${OUT_DIR}${FMT_RESET}"

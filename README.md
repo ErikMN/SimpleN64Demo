@@ -67,7 +67,7 @@ You do not need `make docker-build-image` for host builds.
 To run Make directly, run these from the repo root in the same terminal:
 
 ```bash
-source init_n64_env.sh
+source tools/init_n64_env.sh
 make -C SimpleN64Demo run
 ```
 
@@ -89,14 +89,14 @@ Then directly run:
 Direct setup also needs Rust 1.88 or later with Cargo, plus `curl` for the boot data download.
 
 ```bash
-./setup_n64_toolchain.sh
+./tools/setup_n64_toolchain.sh
 ```
 
 This will take a while (the n64chain will take about 1GB of disk space when done). </br>
 After that just source the init script like so (this will be done automatically in VSCodes integrated terminal):
 
 ```bash
-source init_n64_env.sh
+source tools/init_n64_env.sh
 ```
 
 ## Problems
@@ -105,7 +105,7 @@ If the assembler cannot find `libopcodes-2.34.so`, load the toolchain environmen
 From the repo root, run:
 
 ```bash
-source init_n64_env.sh
+source tools/init_n64_env.sh
 ```
 
 Then run your build in the same terminal. Both host demo targets load this environment for you.
@@ -145,7 +145,7 @@ The build writes a `.out` ELF beside the `.n64` ROM. GDB reads symbols and sourc
 not the ROM. Normal builds keep debug information. To keep it in an optimized build too:
 
 ```bash
-source init_n64_env.sh
+source tools/init_n64_env.sh
 make -C SimpleN64Demo clean
 make -C SimpleN64Demo FINAL=YES DEBUG_SYMBOLS=YES
 gdb-multiarch SimpleN64Demo/SimpleN64Demo.out

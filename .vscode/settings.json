@@ -4,7 +4,7 @@
       "path": "zsh",
       "args": [
         "-c",
-        "source ${workspaceFolder}/init_n64_env.sh; zsh"
+        "source \"${workspaceFolder}/tools/init_n64_env.sh\"; zsh"
       ]
     },
     "bash": {
@@ -12,7 +12,7 @@
       "args": [
         "-l",
         "-c",
-        "source ${workspaceFolder}/init_n64_env.sh; bash"
+        "source \"${workspaceFolder}/tools/init_n64_env.sh\"; bash"
       ]
     }
   }

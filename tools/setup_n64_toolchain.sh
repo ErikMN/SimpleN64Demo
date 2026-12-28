@@ -3,11 +3,11 @@
 # SIMPLE N64 DEMO
 #
 # Build the N64 cross-compiler and install the Nintendo SDK, emulators,
-# and n64rom into n64chain/ next to this script. Completed setup steps
+# and n64rom into n64chain/ at the project root. Completed setup steps
 # are reused when you rerun the script after a failure.
 #
 # Usage:
-#   ./setup_n64_toolchain.sh [--without-n64rom] [--without-gopher64]
+#   ./tools/setup_n64_toolchain.sh [--without-n64rom] [--without-gopher64]
 #
 #   --without-n64rom:    Skip n64rom when another Docker stage supplies it.
 #   --without-gopher64:  Skip Gopher64 when Docker installs it separately.
@@ -34,7 +34,7 @@ FMT_YELLOW=$(printf '\033[33m')
 FMT_BOLD=$(printf '\033[1m')
 FMT_RESET=$(printf '\033[0m')
 
-SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
+TOOLS_DIR="$(dirname "$(readlink -f "$0")")"
 
 INSTALL_N64ROM=1
 INSTALL_GOPHER64=1
@@ -49,7 +49,7 @@ for option in "$@"; do
   esac
 done
 
-N64_TOOL_CHAIN="$SCRIPT_DIR/n64chain"
+N64_TOOL_CHAIN="$(dirname "$TOOLS_DIR")/n64chain"
 
 SDK_URL="https://ultra64.ca/files/software/other/sdks/n64sdk.7z"
 PIF_URL="https://archive.org/download/mame-0.221-roms-merged/aleck64.zip/pifdata.bin"
@@ -224,10 +224,10 @@ install_sdk
 install_cen64
 install_cen64_boot_data
 if [ "$INSTALL_GOPHER64" -eq 1 ]; then
-  "$SCRIPT_DIR/tools/install-gopher64.sh" "$N64_TOOL_CHAIN/tools/bin"
+  "$TOOLS_DIR/install-gopher64.sh" "$N64_TOOL_CHAIN/tools/bin"
 fi
 if [ "$INSTALL_N64ROM" -eq 1 ]; then
-  "$SCRIPT_DIR/tools/n64rom/install.sh" "$N64_TOOL_CHAIN/tools/bin"
+  "$TOOLS_DIR/n64rom/install.sh" "$N64_TOOL_CHAIN/tools/bin"
 fi
 echo "${FMT_BOLD}${FMT_GREEN}*** N64 toolchain and SDK setup OK!${FMT_RESET}"
 touch "$N64_TOOL_CHAIN/.toolchain_built"

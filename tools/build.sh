@@ -25,20 +25,11 @@ nusys) demo=SimpleN64DemoNusys ;;
 *) usage ;;
 esac
 
-# Docker installs n64chain in /opt
-if [ -d "/opt/n64chain" ]; then
-  SCRIPT_DIR="/opt"
-else
-  SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
-fi
+TOOLS_DIR="$(dirname "$(readlink -f "$0")")"
 
-if [ ! -d "$SCRIPT_DIR/n64chain" ]; then
-  echo "Error: n64chain not found"
-  exit 1
-fi
-
-# Init the build environment:
-source "$SCRIPT_DIR/init_n64_env.sh"
+# Source the script from this checkout for both host and Docker builds.
+# shellcheck source=tools/init_n64_env.sh
+source "$TOOLS_DIR/init_n64_env.sh"
 
 # Clean first so the demo uses the current build settings.
 make -C "$demo" clean

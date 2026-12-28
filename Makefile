@@ -7,8 +7,6 @@ DNF := $(shell command -v dnf 2> /dev/null)
 SHELL := $(shell which sh)
 d := $(CURDIR)
 
-.PHONY: build init_n64_env setup_n64_toolchain
-
 # Run Docker cmd with provided image:
 # https://dzone.com/articles/docker-x11-client-via-ssh
 DOCKER_CMD := docker run --rm -it \
@@ -54,7 +52,7 @@ endif
 # Setup n64chain using Docker:
 .PHONY: export-toolchain
 export-toolchain: checkdocker
-	@./export-toolchain.sh
+	@./tools/export-toolchain.sh
 
 # Update Gopher64 without rebuilding the host toolchain:
 .PHONY: update-gopher64
@@ -70,10 +68,10 @@ docker-build-image: checkdocker
 # Build and run a demo inside Docker:
 .PHONY: docker-build-libultra-demo docker-build-nusys-demo
 docker-build-libultra-demo: checkdocker
-	@$(DOCKER_CMD) $(DOCKER_IMG) ./build.sh libultra
+	@$(DOCKER_CMD) $(DOCKER_IMG) ./tools/build.sh libultra
 
 docker-build-nusys-demo: checkdocker
-	@$(DOCKER_CMD) $(DOCKER_IMG) ./build.sh nusys
+	@$(DOCKER_CMD) $(DOCKER_IMG) ./tools/build.sh nusys
 
 # Open a shell in a new container:
 .PHONY: docker-shell
@@ -88,10 +86,10 @@ docker-list: checkdocker
 # Build and run a demo on the host:
 .PHONY: build-libultra-demo build-nusys-demo
 build-libultra-demo:
-	@./build.sh libultra
+	@./tools/build.sh libultra
 
 build-nusys-demo:
-	@./build.sh nusys
+	@./tools/build.sh nusys
 
 # [OPTIONAL] Install host dependencies:
 .PHONY: deps
