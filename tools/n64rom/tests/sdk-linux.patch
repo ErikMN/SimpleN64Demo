@@ -213,3 +213,67 @@ index b2b8bae..3801e69 100644
  
  ifeq ($(FINAL), YES)
  $(TARGETS) $(APP):      spec $(OBJECTS)
+diff --git a/nintendo/n64kit/misc/audiochk/chk_sgi/checkseq/Makefile b/nintendo/n64kit/misc/audiochk/chk_sgi/checkseq/Makefile
+--- a/nintendo/n64kit/misc/audiochk/chk_sgi/checkseq/Makefile
++++ b/nintendo/n64kit/misc/audiochk/chk_sgi/checkseq/Makefile
+@@ -4,9 +4,9 @@
+ include $(ROOT)/usr/include/make/PRdefs
+ 
+ N64KITDIR	= C:\nintendo\n64kit
+-NUSYSDIR	= $(N64KITDIR)\nusys
+-NUSYSINCDIR	= $(NUSYSDIR)\include
+-NUSYSLIBDIR	= $(NUSYSDIR)\lib
++NUSYSDIR	= $(N64KITDIR)/nusys
++NUSYSINCDIR	= $(NUSYSDIR)/include
++NUSYSLIBDIR	= $(NUSYSDIR)/lib
+ 
+ LIB		= $(ROOT)/usr/lib
+ LPR		= $(LIB)/PR
+diff --git a/nintendo/n64kit/misc/audiochk/chk_sgi/checksfx/Makefile b/nintendo/n64kit/misc/audiochk/chk_sgi/checksfx/Makefile
+--- a/nintendo/n64kit/misc/audiochk/chk_sgi/checksfx/Makefile
++++ b/nintendo/n64kit/misc/audiochk/chk_sgi/checksfx/Makefile
+@@ -4,9 +4,9 @@
+ include $(ROOT)/usr/include/make/PRdefs
+ 
+ N64KITDIR	= C:\nintendo\n64kit
+-NUSYSDIR	= $(N64KITDIR)\nusys
+-NUSYSINCDIR	= $(NUSYSDIR)\include
+-NUSYSLIBDIR	= $(NUSYSDIR)\lib
++NUSYSDIR	= $(N64KITDIR)/nusys
++NUSYSINCDIR	= $(NUSYSDIR)/include
++NUSYSLIBDIR	= $(NUSYSDIR)/lib
+ 
+ LIB		= $(ROOT)/usr/lib
+ LPR		= $(LIB)/PR
+diff --git a/nintendo/n64kit/misc/audiochk/chk_stl/checkseq/Makefile b/nintendo/n64kit/misc/audiochk/chk_stl/checkseq/Makefile
+--- a/nintendo/n64kit/misc/audiochk/chk_stl/checkseq/Makefile
++++ b/nintendo/n64kit/misc/audiochk/chk_stl/checkseq/Makefile
+@@ -4,9 +4,9 @@
+ include $(ROOT)/usr/include/make/PRdefs
+ 
+ N64KITDIR	= C:\nintendo\n64kit
+-NUSYSDIR	= $(N64KITDIR)\nusys
+-NUSYSINCDIR	= $(NUSYSDIR)\include
+-NUSYSLIBDIR	= $(NUSYSDIR)\lib
++NUSYSDIR	= $(N64KITDIR)/nusys
++NUSYSINCDIR	= $(NUSYSDIR)/include
++NUSYSLIBDIR	= $(NUSYSDIR)/lib
+ 
+ LIB		= $(ROOT)/usr/lib
+ LPR		= $(LIB)/PR
+diff --git a/nintendo/n64kit/misc/audiochk/chk_stl/checksfx/Makefile b/nintendo/n64kit/misc/audiochk/chk_stl/checksfx/Makefile
+--- a/nintendo/n64kit/misc/audiochk/chk_stl/checksfx/Makefile
++++ b/nintendo/n64kit/misc/audiochk/chk_stl/checksfx/Makefile
+@@ -4,9 +4,9 @@
+ include $(ROOT)/usr/include/make/PRdefs
+ 
+ N64KITDIR	= C:\nintendo\n64kit
+-NUSYSDIR	= $(N64KITDIR)\nusys
+-NUSYSINCDIR	= $(NUSYSDIR)\include
+-NUSYSLIBDIR	= $(NUSYSDIR)\lib
++NUSYSDIR	= $(N64KITDIR)/nusys
++NUSYSINCDIR	= $(NUSYSDIR)/include
++NUSYSLIBDIR	= $(NUSYSDIR)/lib
+ 
+ LIB		= $(ROOT)/usr/lib
+ LPR		= $(LIB)/PR
