@@ -17,11 +17,93 @@ const CHECKSUM_END: usize = CODE_START + 0x100000;
 const MAX_SIZE: usize = 64 * 1024 * 1024;
 
 pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
+    let BuildOptions {
+        spec_file,
+        rom_file,
+        elf_file,
+        minimum_rom_bytes,
+        print_linker_map,
+        overlap,
+        cpp,
+    } = parse_build_options(args, legacy)?;
+
+    let explicit_outputs = [rom_file.as_path(), elf_file.as_path()];
+    let boot = boot_path()?;
+    output::protect_input(&spec_file, &explicit_outputs)?;
+
+    let source = crate::preprocess(cpp, spec_file.as_os_str())?;
+    let label = spec_file.to_string_lossy();
+    let spec = spec::parse(&source, &label)?;
+    let scratch = Scratch::create_in(Path::new("."))?;
+    let root = std::env::var("ROOT").ok();
+    let tools = LinkTools {
+        directory: &scratch.0,
+        root: root.as_deref(),
+    };
+    let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
+    let wave_elfs = if waves.len() > 1 {
+        waves::elf_destinations(&waves, &elf_file, &rom_file)?
+    } else {
+        Vec::new()
+    };
+    // Include the per-wave ELF names so they cannot overwrite a build input either.
+    let all_outputs: Vec<_> = explicit_outputs
+        .into_iter()
+        .chain(wave_elfs.iter().map(PathBuf::as_path))
+        .collect();
+    output::protect_input(&spec_file, &all_outputs)?;
+    output::protect_input(&boot, &all_outputs)?;
+    for path in spec::included_files(&source) {
+        output::protect_input(Path::new(path.as_ref()), &all_outputs)?;
+    }
+    for input in waves
+        .iter()
+        .flat_map(|wave| wave.input_paths(root.as_deref()))
+    {
+        output::protect_input(Path::new(&input?), &all_outputs)?;
+    }
+    match waves.as_slice() {
+        [] => Err(format!("{label}: ROM build needs at least one wave")),
+        [wave] => {
+            let linked = tools.link(wave, None, print_linker_map, &overlap)?;
+            let ipl3 = read_limited(&boot, CODE_START - IPL3_START)?;
+            let payload = tools.payload(linked.has_raw)?;
+            let rom = image(
+                &ipl3,
+                &payload,
+                minimum_rom_bytes,
+                elf::entry_address(&linked.elf)?,
+            )?;
+            output::pair(&elf_file, &linked.elf, &rom_file, &rom)
+        }
+        _ => waves::build(
+            &tools,
+            &waves,
+            (&rom_file, &elf_file),
+            &wave_elfs,
+            minimum_rom_bytes,
+            print_linker_map,
+            &overlap,
+        ),
+    }
+}
+
+struct BuildOptions {
+    spec_file: PathBuf,
+    rom_file: PathBuf,
+    elf_file: PathBuf,
+    minimum_rom_bytes: usize,
+    print_linker_map: bool,
+    overlap: elf::RamOverlap,
+    cpp: Command,
+}
+
+fn parse_build_options(args: &[OsString], legacy: bool) -> Result<BuildOptions, String> {
     let mut args = args.iter();
     let mut cpp = crate::spec_preprocessor();
     let (mut spec_file, mut rom_file, mut elf_file) = (None, None, None);
-    let mut minimum = 0;
-    let mut print_map = false;
+    let mut minimum_rom_bytes = 0;
+    let mut print_linker_map = false;
     // KMC MILD reports a warning for overlays. New builds reject overlap unless requested.
     let mut overlap = if legacy {
         elf::RamOverlap::Warn
@@ -29,18 +111,18 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         elf::RamOverlap::Reject
     };
     while let Some(arg) = args.next() {
-        let next = |args: &mut std::slice::Iter<'_, std::ffi::OsString>| {
+        let next_value = |args: &mut std::slice::Iter<'_, std::ffi::OsString>| {
             args.next()
                 .filter(|value| !value.is_empty() && !value.as_encoded_bytes().starts_with(b"-"))
                 .cloned()
                 .ok_or_else(|| format!("{arg:?} needs a value"))
         };
         match arg.to_str() {
-            Some("-r") => rom_file = Some(PathBuf::from(next(&mut args)?)),
-            Some("-e") => elf_file = Some(PathBuf::from(next(&mut args)?)),
+            Some("-r") => rom_file = Some(PathBuf::from(next_value(&mut args)?)),
+            Some("-e") => elf_file = Some(PathBuf::from(next_value(&mut args)?)),
             Some("-s") => {
-                let value = next(&mut args)?;
-                minimum = value
+                let value = next_value(&mut args)?;
+                minimum_rom_bytes = value
                     .to_str()
                     .and_then(|v| v.parse::<usize>().ok())
                     .and_then(|v| v.checked_mul(125_000))
@@ -48,9 +130,9 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
                     .ok_or("invalid ROM size in megabits")?;
             }
             Some("-I" | "-D" | "-U") => {
-                cpp.arg(arg).arg(next(&mut args)?);
+                cpp.arg(arg).arg(next_value(&mut args)?);
             }
-            Some("-m") => print_map = true,
+            Some("-m") => print_linker_map = true,
             Some("-o") => overlap = elf::RamOverlap::Ignore,
             _ if [b"-I", b"-D", b"-U"]
                 .iter()
@@ -80,59 +162,15 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     if rom_file == elf_file {
         return Err("ROM and ELF paths must be different".into());
     }
-    let explicit = [rom_file.as_path(), elf_file.as_path()];
-    let boot = boot_path()?;
-    output::protect_input(&spec_file, &explicit)?;
-
-    let source = crate::preprocess(cpp, spec_file.as_os_str())?;
-    let label = spec_file.to_string_lossy();
-    let spec = spec::parse(&source, &label)?;
-    let scratch = Scratch::create_in(Path::new("."))?;
-    let root = std::env::var("ROOT").ok();
-    let tools = LinkTools {
-        directory: &scratch.0,
-        root: root.as_deref(),
-    };
-    let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
-    let wave_elfs = if waves.len() > 1 {
-        waves::elf_destinations(&waves, &elf_file, &rom_file)?
-    } else {
-        Vec::new()
-    };
-    let destinations: Vec<_> = explicit
-        .into_iter()
-        .chain(wave_elfs.iter().map(PathBuf::as_path))
-        .collect();
-    output::protect_input(&spec_file, &destinations)?;
-    output::protect_input(&boot, &destinations)?;
-    for path in spec::included_files(&source) {
-        output::protect_input(Path::new(path.as_ref()), &destinations)?;
-    }
-    for input in waves
-        .iter()
-        .flat_map(|wave| wave.input_paths(root.as_deref()))
-    {
-        output::protect_input(Path::new(&input?), &destinations)?;
-    }
-    match waves.as_slice() {
-        [] => Err(format!("{label}: ROM build needs at least one wave")),
-        [wave] => {
-            let linked = tools.link(wave, None, print_map, &overlap)?;
-            let ipl3 = read_limited(&boot, CODE_START - IPL3_START)?;
-            let payload = tools.payload(linked.has_raw)?;
-            let rom = image(&ipl3, &payload, minimum, elf::entry_address(&linked.elf)?)?;
-            output::pair(&elf_file, &linked.elf, &rom_file, &rom)
-        }
-        _ => waves::build(
-            &tools,
-            &waves,
-            (&rom_file, &elf_file),
-            &wave_elfs,
-            minimum,
-            print_map,
-            &overlap,
-        ),
-    }
+    Ok(BuildOptions {
+        spec_file,
+        rom_file,
+        elf_file,
+        minimum_rom_bytes,
+        print_linker_map,
+        overlap,
+        cpp,
+    })
 }
 
 struct LinkTools<'a> {
