@@ -15,7 +15,7 @@ Includes a script for automatically setting up the N64 SDK on modern Linux distr
 
 <img src="img/screenshot1.png" width="400" alt="N64 demo"/>
 
-Both demos read the controller in port 1:
+Both demos read the controller in port 1 and show button messages and model coordinates on screen:
 
 - **Stick:** move the model. **A / B:** roll or pitch it. **Z:** spin it.
 - **L / R:** bring the model closer or move it farther away. **Start:** reverse rotation and zoom directions.

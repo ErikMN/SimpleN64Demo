@@ -4,6 +4,7 @@
 
 #include "static.h"
 #include "controller.h"
+#include "hud.h"
 
 /*
  * Symbol genererated by "makerom" to indicate the end of the code segment
@@ -122,10 +123,13 @@ wrapAngle(float angle)
   return angle;
 }
 
-static void
+static const char *
 updateControls(const OSContPad *pad)
 {
   static u16 lastButtons;
+  static const char *notice = "";
+  static int noticeFrames;
+  const char *newNotice = NULL;
   u16 buttons = pad->button;
   // Start and C-down act once per press. The other actions repeat while held.
   u16 pressed = buttons & ~lastButtons;
@@ -135,6 +139,7 @@ updateControls(const OSContPad *pad)
   y = pad->stick_y;
   if (pressed & START_BUTTON) {
     step = -step;
+    newNotice = "START button Push";
   }
   if (buttons & A_BUTTON) {
     roll = wrapAngle(roll + step);
@@ -155,16 +160,30 @@ updateControls(const OSContPad *pad)
     x = y = theta = roll = pitch = 0.0F;
     z = -300.0F;
     drawSquare = 0;
+    newNotice = "GAME RESET!";
   }
   if (pressed & D_CBUTTONS) {
     drawSquare ^= 1;
+    newNotice = drawSquare ? "SQUARE" : "CUBE";
   }
   if (buttons & L_CBUTTONS) {
     step = 5.0F;
+    newNotice = "FASTER";
   }
   if (buttons & R_CBUTTONS) {
     step = 1.0F;
+    newNotice = "SLOWER";
   }
+  // Keep one-shot messages visible long enough to read.
+  if (newNotice) {
+    notice = newNotice;
+    noticeFrames = 30;
+  }
+  if (noticeFrames == 0) {
+    return "";
+  }
+  --noticeFrames;
+  return notice;
 }
 
 // This is the main routine of the app.
@@ -203,7 +222,7 @@ mainproc(void *arg)
   // Main game loop
   while (1) {
     OSContPad pad = readController();
-    updateControls(&pad);
+    const char *notice = updateControls(&pad);
 
     // pointers to build the display list.
     tlistp = &tlist;
@@ -271,6 +290,11 @@ mainproc(void *arg)
     osWritebackDCache(&dynamic, sizeof(dynamic));
     osSpTaskStart(tlistp);                               // start up the RSP task
     (void)osRecvMesg(&rdpMessageQ, NULL, OS_MESG_BLOCK); // wait for RDP completion
+    const HudState hud = {
+      .x = x, .y = y, .z = z, .roll = roll, .pitch = pitch, .angle = theta,
+      .notice = notice, .buttons = pad.button, .connected = pad.errno == 0,
+    };
+    drawHud(cfb[draw_buffer], &hud);
     osViSwapBuffer(cfb[draw_buffer]);                    // setup to swap buffers
 
     // Make sure there isn't an old retrace in queue (assumes queue has a depth

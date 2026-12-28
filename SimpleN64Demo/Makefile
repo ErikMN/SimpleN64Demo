@@ -49,7 +49,7 @@ TARGETS = $(NAME).n64
 
 HFILES = $(wildcard *.h)
 
-CODEFILES = main.c dram_stack.c rdp_output.c controller.c
+CODEFILES = main.c dram_stack.c rdp_output.c controller.c hud.c
 CODEOBJECTS = $(CODEFILES:.c=.o)
 
 DATAFILES = static.c cfb.c rsp_cfb.c zbuffer.c
