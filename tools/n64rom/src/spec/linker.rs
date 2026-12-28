@@ -166,7 +166,7 @@ pub fn emit_wave(
         slot: None,
     }];
     let mut used_inputs = HashSet::from([startup]);
-    let mut placed = HashMap::new();
+    let mut placed_object_slots = HashMap::new();
     let mut raw_assembly = String::new();
     let raw_object = object_path(raw_object, None)?;
     for (index, block) in segments.iter().enumerate() {
@@ -223,64 +223,8 @@ pub fn emit_wave(
             )));
         }
 
-        let (address, slot) = match block.segment.placement {
-            Some(Placement::Address(address)) if address % align == 0 => {
-                (format!("0x{address:08x}"), None)
-            }
-            Some(Placement::Address(address)) => {
-                return Err(block.placement_error(format_args!(
-                    "address {address:#010x} must be {align}-byte aligned"
-                )));
-            }
-            Some(Placement::Number(number)) if !is_boot && (0..=15).contains(&number) => {
-                let address = number << 24;
-                if address % align != 0 {
-                    return Err(block.placement_error(format_args!(
-                        "segment {number} starts at {address:#010x}, which is not {align}-byte aligned"
-                    )));
-                }
-                (format!("0x{address:08x}"), Some(number))
-            }
-            Some(Placement::Number(_)) if is_boot => {
-                return Err(block.placement_error("BOOT needs a RAM address, not a segment number"));
-            }
-            Some(Placement::Number(number)) => {
-                return Err(block.placement_error(format_args!(
-                    "segment number must be 0 to 15, got {number}"
-                )));
-            }
-            Some(Placement::After(target)) if !is_boot => {
-                let target = symbol(target)
-                    .map_err(|error| block.placement_error(format_args!("after: {error}")))?;
-                let slot = placed.get(target).copied().ok_or_else(|| {
-                    let defined = wave.spec.blocks.iter().any(|candidate| {
-                        candidate.kind == Kind::Segment && candidate.name == Some(target)
-                    });
-                    if defined {
-                        block.placement_error(format_args!(
-                            "after {target:?} requires that OBJECT segment earlier in the wave"
-                        ))
-                    } else {
-                        block.placement_error(format_args!(
-                            "after refers to unknown segment {target:?}"
-                        ))
-                    }
-                })?;
-                (format!("ALIGN(_{target}SegmentEnd, {align})"), slot)
-            }
-            Some(Placement::After(_)) => {
-                return Err(block.placement_error("BOOT cannot be placed after another segment"));
-            }
-            None if is_boot => (
-                format!("ALIGN(ADDR(.startup) + SIZEOF(.startup), {align})"),
-                None,
-            ),
-            None => {
-                return Err(
-                    block.error("missing placement; add an address, number or after directive")
-                );
-            }
-        };
+        let (address_expression, rsp_slot) =
+            resolve_object_placement(wave.spec, block, align, is_boot, &placed_object_slots)?;
         if block.includes.is_empty() {
             return Err(block.error("no object files; add at least one include directive"));
         }
@@ -302,23 +246,27 @@ pub fn emit_wave(
             if is_boot
                 && (align != 16 || matches!(block.segment.placement, Some(Placement::Address(_))))
             {
-                writeln!(script, "  _rom = _RomStart + ({address} - ADDR(.startup));").unwrap();
+                writeln!(
+                    script,
+                    "  _rom = _RomStart + ({address_expression} - ADDR(.startup));"
+                )
+                .unwrap();
             } else if !is_boot && align != 16 {
                 writeln!(script, "  _rom = ALIGN(_rom, {align});").unwrap();
             }
         }
-        write_segment(&mut script, name, &address, &inputs);
+        write_segment(&mut script, name, &address_expression, &inputs);
         write_size_limit(&mut script, name, "", block.segment.maxsize);
-        placed.insert(name, slot);
+        placed_object_slots.insert(name, rsp_slot);
         sections.push(OutputSection {
             name: format!(".n64.{name}"),
             bss: false,
-            slot,
+            slot: rsp_slot,
         });
         sections.push(OutputSection {
             name: format!(".n64.{name}.bss"),
             bss: true,
-            slot,
+            slot: rsp_slot,
         });
     }
 
@@ -371,6 +319,72 @@ pub fn emit_wave(
         script,
         raw_assembly,
         sections,
+    })
+}
+
+fn resolve_object_placement(
+    spec: &Spec<'_>,
+    block: &Block<'_>,
+    align: u32,
+    is_boot: bool,
+    placed_object_slots: &HashMap<&str, Option<u32>>,
+) -> Result<(String, Option<u32>), String> {
+    // The address may be a linker expression. An "after" segment inherits
+    // the target's RSP slot, so it isn't mistaken for a CPU RAM address.
+    Ok(match block.segment.placement {
+        Some(Placement::Address(address)) if address % align == 0 => {
+            (format!("0x{address:08x}"), None)
+        }
+        Some(Placement::Address(address)) => {
+            return Err(block.placement_error(format_args!(
+                "address {address:#010x} must be {align}-byte aligned"
+            )));
+        }
+        Some(Placement::Number(number)) if !is_boot && (0..=15).contains(&number) => {
+            let address = number << 24;
+            if address % align != 0 {
+                return Err(block.placement_error(format_args!(
+                    "segment {number} starts at {address:#010x}, which is not {align}-byte aligned"
+                )));
+            }
+            (format!("0x{address:08x}"), Some(number))
+        }
+        Some(Placement::Number(_)) if is_boot => {
+            return Err(block.placement_error("BOOT needs a RAM address, not a segment number"));
+        }
+        Some(Placement::Number(number)) => {
+            return Err(
+                block.placement_error(format_args!("segment number must be 0 to 15, got {number}"))
+            );
+        }
+        Some(Placement::After(target)) if !is_boot => {
+            let target = symbol(target)
+                .map_err(|error| block.placement_error(format_args!("after: {error}")))?;
+            let slot = placed_object_slots.get(target).copied().ok_or_else(|| {
+                let defined = spec.blocks.iter().any(|candidate| {
+                    candidate.kind == Kind::Segment && candidate.name == Some(target)
+                });
+                if defined {
+                    block.placement_error(format_args!(
+                        "after {target:?} requires that OBJECT segment earlier in the wave"
+                    ))
+                } else {
+                    block
+                        .placement_error(format_args!("after refers to unknown segment {target:?}"))
+                }
+            })?;
+            (format!("ALIGN(_{target}SegmentEnd, {align})"), slot)
+        }
+        Some(Placement::After(_)) => {
+            return Err(block.placement_error("BOOT cannot be placed after another segment"));
+        }
+        None if is_boot => (
+            format!("ALIGN(ADDR(.startup) + SIZEOF(.startup), {align})"),
+            None,
+        ),
+        None => {
+            return Err(block.error("missing placement; add an address, number or after directive"));
+        }
     })
 }
 
