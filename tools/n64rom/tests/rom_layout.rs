@@ -452,6 +452,61 @@ fn rom_end_excludes_alignment_after_the_last_raw_asset() {
 }
 
 #[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn trailing_bss_does_not_extend_the_rom_payload() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    for (name, source) in [
+        ("boot", ".text\n.globl boot\nboot:\n .word _RomEnd\n"),
+        ("buffer", ".bss\n.space 16\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    let spec = concat!(
+        "beginseg name boot flags BOOT OBJECT entry boot stack 0x80020000 include boot.o endseg\n",
+        "beginseg name raw flags RAW include tail.bin endseg\n",
+        "beginseg name buffer flags OBJECT address 0x80200000 align 64 include buffer.o endseg\n",
+        "beginwave name first.elf include boot include raw include buffer endwave\n",
+    );
+    let two_waves =
+        format!("{spec}beginwave name second.elf include boot include raw include buffer endwave");
+    let build = |spec: &str, size: &[&str], end: usize| {
+        dir.write("spec", spec);
+        let args = ["build", "-r", "demo.n64", "-e", "demo.elf", "spec"];
+        stdout(dir.run(env!("CARGO_BIN_EXE_n64rom"), &[&args[..], size].concat()));
+        let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+        let symbols = stdout(dir.run("mips64-elf-nm", &["-P", "demo.elf"]));
+        assert!(
+            symbols
+                .lines()
+                .any(|line| line.starts_with(&format!("_RomEnd A {end:x} ")))
+        );
+        assert_eq!(rom[end - 1], 0x5a);
+        rom
+    };
+    dir.write("tail.bin", vec![0x5a; 0x100008]);
+    let single = build(spec, &[], 0x101058);
+    assert_eq!(single.len(), 0x101058);
+    assert_eq!(single, build(&two_waves, &[], 0x101058));
+
+    dir.write("tail.bin", [0x5a; 8]);
+    let padded = build(spec, &["-s", "9"], 0x1058);
+    assert!(padded[0x1058..].iter().all(|&byte| byte == 0xff));
+    assert_eq!(padded, build(&two_waves, &["-s", "9"], 0x1058));
+}
+
+#[test]
 fn checks_the_full_boot_transfer_in_physical_ram() {
     let dir = Fixture::new();
     let tool = env!("CARGO_BIN_EXE_n64rom");

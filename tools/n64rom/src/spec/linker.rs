@@ -604,7 +604,7 @@ fn check_rom_sections(script: &mut String, segments: &[&Block<'_>], rom: Option<
             script,
             "  ASSERT({start} >= _RomStart && {end} >= {start} && {end} <= 0x{:x}, \"{name} has an invalid ROM range\")\n\
              \x20 ASSERT({start} == {end} || {start} >= {previous}, \"{name} overlaps earlier ROM data\")\n\
-             \x20 {used_end} = MAX({previous}, {end});",
+             \x20 {used_end} = {start} == {end} ? {previous} : {end};",
             crate::rom::MAX_SIZE,
         )
         .unwrap();

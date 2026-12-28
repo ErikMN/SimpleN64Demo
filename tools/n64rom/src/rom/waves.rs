@@ -287,6 +287,7 @@ fn rom_range(symbols: &Symbols, name: &str) -> Result<Range<u32>, String> {
 struct RomLayoutPlan<'a> {
     rom_offsets: HashMap<&'a str, u32>,
     symbols: Symbols,
+    next_rom_offset: u32,
     rom_end: u32,
 }
 
@@ -304,7 +305,7 @@ impl<'a> RomLayoutPlan<'a> {
             let offset = if self.rom_offsets.is_empty() {
                 range.start
             } else {
-                self.rom_end
+                self.next_rom_offset
                     .checked_next_multiple_of(align)
                     .ok_or("ROM offset overflow")?
             };
@@ -318,7 +319,12 @@ impl<'a> RomLayoutPlan<'a> {
             self.symbols
                 .insert(segment_symbol(name, "RomStart"), offset);
             self.symbols.insert(segment_symbol(name, "RomEnd"), end);
-            self.rom_end = end;
+            // Empty segments can affect where the next segment starts,
+            // but they do not add bytes to the packed ROM.
+            self.next_rom_offset = end;
+            if !range.is_empty() {
+                self.rom_end = end;
+            }
             for suffix in RAM_SYMBOLS {
                 let key = segment_symbol(name, suffix);
                 if let Some(&value) = measured.get(&key) {
