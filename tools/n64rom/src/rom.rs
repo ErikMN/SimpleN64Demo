@@ -232,7 +232,7 @@ impl LinkTools<'_> {
                     }
                     .link(wave, None, print_map, overlap);
                 }
-                // Neither location is clear. Leave the final overlap decision to the caller's policy.
+                // The fallback could not be used. Keep compact startup and apply the requested overlap policy.
             }
         }
         self.link(wave, None, print_map, overlap)

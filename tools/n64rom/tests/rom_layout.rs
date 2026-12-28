@@ -958,6 +958,8 @@ fn multi_wave_fallback_must_link_with_resolved_rom_offsets() {
     for (name, source) in [
         (
             "boot",
+            // BOOT starts at ROM offset 0x1040 with compact startup.
+            // The fallback puts it at 0x80c00, which does not fit this 16-bit relocation.
             ".text\n.globl boot\nboot:\n .half _codeSegmentRomStart\n .half 0\n",
         ),
         ("buffer", ".bss\n.space 0x10000\n"),
