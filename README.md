@@ -29,26 +29,38 @@ Both demos read the controller in port 1 and show button messages and model coor
 
 ## 🔨 Setup toolchain and SDK
 
-### Build inside [Docker](https://docs.docker.com/get-docker/)
+### Build in a container
 
-From the repo root, run `make docker-build-image` once. Then pick a demo to build and run:
+Docker is the default. To use Podman, run Make without `sudo` and add
+`CONTAINER_RUNTIME=podman` to each container command. The target names stay the same.
+
+From the repo root, build the image before running a demo. If you switch runtimes,
+build it again with the runtime you switched to. Docker and Podman keep separate images.
+
+```bash
+make docker-build-image                            # Docker
+make docker-build-image CONTAINER_RUNTIME=podman   # Podman
+```
+
+Then pick a demo to build and run:
 
 - `make docker-build-libultra-demo` builds `SimpleN64Demo/SimpleN64Demo.n64`.
 - `make docker-build-nusys-demo` builds `SimpleN64DemoNusys/SimpleN64DemoNusys.n64`.
 
-After editing a demo, rerun its target. Rebuild the image only if the Dockerfile
+After editing a demo, rerun its target. Rebuild the image only if `oci/Dockerfile`
 or a file it copies has changed. You do not need `make export-toolchain`.
 
-If the emulator cannot open a window in Docker, open the ROM in an emulator on the host.
+If the emulator cannot open a window in the container, open the ROM in an emulator on the host.
 
 When the Gopher64 version changes, rerun `make docker-build-image`.
-Docker installs Gopher64 separately, so it can reuse the cached cross-compiler build.
+The image installs Gopher64 separately, so a version bump can reuse the cached cross-compiler build.
 
 To open a shell in a new container, run `make docker-shell`.
 
-### Build directly on Linux with a toolchain exported from Docker
+### Build directly on Linux with an exported toolchain
 
 `make export-toolchain` uses Docker to prepare the toolchain and export it to `n64chain/`.
+To export with Podman, run `make export-toolchain CONTAINER_RUNTIME=podman`.
 
 From the repo root, run `make export-toolchain` once. Then pick a demo to build and run:
 

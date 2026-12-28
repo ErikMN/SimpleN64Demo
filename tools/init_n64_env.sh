@@ -24,7 +24,7 @@ if [ "$init_script" = "$0" ] && [[ "${ZSH_EVAL_CONTEXT:-}" != *:file ]]; then
 fi
 
 if [ -d "/opt/n64chain" ]; then
-  echo "${FMT_GREEN}*** Init N64 toolchain in Docker${FMT_RESET}"
+  echo "${FMT_GREEN}*** Init N64 toolchain in a container${FMT_RESET}"
   N64_TOOL_CHAIN="/opt/n64chain"
 else
   echo "${FMT_BLUE}*** Init N64 toolchain on host${FMT_RESET}"

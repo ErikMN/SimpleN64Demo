@@ -9,7 +9,7 @@ Run `n64rom --help` for the command list or `n64rom build --help` for build opti
 ## Build a ROM
 
 The plain and NuSystem demos use `n64rom` automatically. From the repo root, run `make export-toolchain`
-to install it for host builds, or `make docker-build-image` for Docker builds.
+to install it for host builds, or `make docker-build-image` for container builds.
 Then use the normal [demo build commands](../../README.md).
 
 To call it directly on Linux, first load the exported toolchain from the repo root:

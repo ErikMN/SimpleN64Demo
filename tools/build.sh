@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# Build and run one N64 demo on the host or inside Docker.
+# Build and run one N64 demo on the host or in a container.
 # Run from the repository root with "libultra" or "nusys".
 # Without an argument, the script builds the libultra demo.
 #
-# Load the toolchain from /opt/n64chain in Docker or from n64chain/ on the host.
+# Load the toolchain from /opt/n64chain in a container or from n64chain/ on the host.
 # Clean the selected demo first, then let its Makefile
 # build the ROM and launch the emulator with the "run" target.
 #
@@ -27,7 +27,7 @@ esac
 
 TOOLS_DIR="$(dirname "$(readlink -f "$0")")"
 
-# Source the script from this checkout for both host and Docker builds.
+# Source the script from this checkout for both host and container builds.
 # shellcheck source=tools/init_n64_env.sh
 source "$TOOLS_DIR/init_n64_env.sh"
 

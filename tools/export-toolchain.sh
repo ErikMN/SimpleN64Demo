@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Export n64chain built for Linux inside Docker to host workspace.
+# Export n64chain from a Docker or Podman build to the host workspace.
 # This is the recommended way to setup the n64chain on modern Linux hosts.
 #
 set -eu
@@ -15,20 +15,21 @@ FMT_RESET=$(printf '\033[0m')
 
 REPO_DIR="$(dirname "$(dirname "$(readlink -f "$0")")")"
 
-IMAGE_NAME="n64_tool_chain_img"
+CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-docker}"
+CONTAINER_FILE="$REPO_DIR/oci/Dockerfile"
 OUT_DIR="$REPO_DIR/n64chain"
 
-echo "${FMT_GREEN}${FMT_BOLD}*** Export N64 toolchain from Docker${FMT_RESET}"
+echo "${FMT_GREEN}${FMT_BOLD}*** Export N64 toolchain using $CONTAINER_RUNTIME${FMT_RESET}"
 
-if ! command -v docker >/dev/null 2>&1; then
-  echo "${FMT_RED}*** Docker is not installed${FMT_RESET}"
+if ! command -v "$CONTAINER_RUNTIME" >/dev/null 2>&1; then
+  echo "${FMT_RED}*** Container runtime '$CONTAINER_RUNTIME' not found${FMT_RESET}" >&2
   exit 1
 fi
 
 # Refresh n64rom from this checkout without rebuilding the compiler or SDK.
 if [ -f "${OUT_DIR}/.toolchain_built" ]; then
   echo "${FMT_YELLOW}*** Existing toolchain detected, refreshing n64rom${FMT_RESET}"
-  docker build --target n64rom-export \
+  "$CONTAINER_RUNTIME" build -f "$CONTAINER_FILE" --target n64rom-export \
     --output type=local,dest="${REPO_DIR}" "${REPO_DIR}"
   exit 0
 fi
@@ -39,11 +40,10 @@ if [ -d "${OUT_DIR}" ]; then
   rm -rf "${OUT_DIR}"
 fi
 
-echo "${FMT_BLUE}*** Building and exporting toolchain using Docker${FMT_RESET}"
+echo "${FMT_BLUE}*** Building and exporting toolchain${FMT_RESET}"
 
-docker build \
+"$CONTAINER_RUNTIME" build -f "$CONTAINER_FILE" \
   --output type=local,dest="${REPO_DIR}" \
-  -t "${IMAGE_NAME}" \
   "${REPO_DIR}"
 
 echo "${FMT_GREEN}${FMT_BOLD}*** N64 toolchain exported successfully${FMT_RESET}"
