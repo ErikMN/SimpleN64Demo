@@ -171,17 +171,29 @@ beginwave name "demo" include "boot" endwave
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
-fn overlays_share_ram_but_keep_distinct_rom_bytes() {
+fn overlays_at_the_same_address_keep_distinct_rom_bytes() {
+    check_overlay_layout(0x80100000);
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn partially_overlapping_ram_keeps_distinct_rom_bytes() {
+    check_overlay_layout(0x80108000);
+}
+
+fn check_overlay_layout(second_address: usize) {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);
     dir.write(
         "spec",
-        r#"
+        format!(
+            r#"
 beginseg name "boot" flags BOOT OBJECT entry boot stack 0x80020000 include "boot.o" endseg
 beginseg name "first" flags OBJECT address 0x80100000 include "first.o" endseg
-beginseg name "second" flags OBJECT address 0x80108000 include "second.o" endseg
+beginseg name "second" flags OBJECT address {second_address:#010x} include "second.o" endseg
 beginwave name "demo" include "boot" include "first" include "second" endwave
-"#,
+"#
+        ),
     );
     for (name, source) in [
         ("boot", ".text\n.globl boot\nboot:\n nop\n"),
@@ -224,7 +236,7 @@ beginwave name "demo" include "boot" include "first" include "second" endwave
     };
     assert_eq!(
         symbol("_secondSegmentStart") - symbol("_firstSegmentStart"),
-        0x8000
+        second_address - 0x80100000
     );
     let first = symbol("_firstSegmentRomStart");
     let second = symbol("_secondSegmentRomStart");
