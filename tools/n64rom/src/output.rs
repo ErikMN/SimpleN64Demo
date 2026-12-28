@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::rom::Scratch;
+use crate::scratch::Scratch;
 
 pub fn destination(path: &Path) -> Result<PathBuf, String> {
     let file_name = path
@@ -53,59 +53,69 @@ pub fn publish(outputs: &[(&Path, &[u8])]) -> Result<(), String> {
             Stage::new(path, data)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    replace(staged)
+    install_staged(staged)
 }
 
 struct Stage<'a> {
-    path: &'a Path,
+    destination: &'a Path,
     scratch: Scratch,
-    had_previous: bool,
+    staged_file: PathBuf,
+    backup: Option<PathBuf>,
 }
 
 impl<'a> Stage<'a> {
-    fn new(path: &'a Path, data: &[u8]) -> Result<Self, String> {
+    fn new(destination: &'a Path, data: &[u8]) -> Result<Self, String> {
         // Stage beside the destination so each rename stays on the same filesystem.
-        let scratch = Scratch::create_in(path.parent().ok_or("output needs a parent directory")?)?;
-        fs::write(scratch.0.join("new"), data).map_err(|e| format!("{}: {e}", path.display()))?;
-        let had_previous = match fs::hard_link(path, scratch.0.join("previous")) {
-            Ok(()) => true,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-            Err(e) => return Err(format!("could not save {}: {e}", path.display())),
+        let parent = destination
+            .parent()
+            .ok_or("output needs a parent directory")?;
+        let scratch = Scratch::create_in(parent)?;
+        let staged_file = scratch.path().join("new");
+        fs::write(&staged_file, data).map_err(|e| format!("{}: {e}", destination.display()))?;
+
+        let backup_path = scratch.path().join("previous");
+        let backup = match fs::hard_link(destination, &backup_path) {
+            Ok(()) => Some(backup_path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("could not save {}: {e}", destination.display())),
         };
         Ok(Self {
-            path,
+            destination,
             scratch,
-            had_previous,
+            staged_file,
+            backup,
         })
     }
 
+    fn install(&self) -> std::io::Result<()> {
+        fs::rename(&self.staged_file, self.destination)
+    }
+
     fn restore(self) -> Result<(), String> {
-        let saved = self.scratch.0.join("previous");
-        let result = if self.had_previous {
-            fs::rename(&saved, self.path)
-        } else {
-            fs::remove_file(self.path)
+        let Some(backup) = self.backup else {
+            // This output did not exist before the build.
+            return fs::remove_file(self.destination).map_err(|error| {
+                format!("could not remove {}: {error}", self.destination.display())
+            });
         };
-        if let Err(error) = result {
-            if self.had_previous {
-                // Keep the recovery copy if its rename failed.
-                std::mem::forget(self.scratch);
-                return Err(format!(
-                    "could not restore {}: {error}; recovery path: {}",
-                    self.path.display(),
-                    saved.display()
-                ));
-            }
-            return Err(format!("could not remove {}: {error}", self.path.display()));
+
+        if let Err(error) = fs::rename(&backup, self.destination) {
+            self.scratch.keep();
+            return Err(format!(
+                "could not restore {}: {error}; recovery path: {}",
+                self.destination.display(),
+                backup.display()
+            ));
         }
         Ok(())
     }
 }
 
-fn replace(mut staged: Vec<Stage<'_>>) -> Result<(), String> {
+fn install_staged(mut staged: Vec<Stage<'_>>) -> Result<(), String> {
     for (index, file) in staged.iter().enumerate() {
-        if let Err(error) = fs::rename(file.scratch.0.join("new"), file.path) {
-            let mut message = format!("{}: {error}", file.path.display());
+        if let Err(error) = file.install() {
+            let mut message = format!("{}: {error}", file.destination.display());
+            // Only the outputs before this one were installed. Undo them in reverse order.
             for installed in staged.drain(..index).rev() {
                 if let Err(error) = installed.restore() {
                     message.push_str("; ");
@@ -126,17 +136,17 @@ mod tests {
     fn resolves_relative_aliases_to_the_same_output() {
         let tmp = Scratch::create_in(&std::env::temp_dir()).unwrap();
         assert_eq!(
-            destination(&tmp.0.join("demo.out")).unwrap(),
-            destination(&tmp.0.join("./demo.out")).unwrap()
+            destination(&tmp.path().join("demo.out")).unwrap(),
+            destination(&tmp.path().join("./demo.out")).unwrap()
         );
     }
 
     #[test]
     fn restores_old_outputs_and_removes_new_ones_if_publish_fails() {
         let tmp = Scratch::create_in(&std::env::temp_dir()).unwrap();
-        let first = tmp.0.join("first");
-        let second = tmp.0.join("second");
-        let rom = tmp.0.join("demo.n64");
+        let first = tmp.path().join("first");
+        let second = tmp.path().join("second");
+        let rom = tmp.path().join("demo.n64");
         fs::write(&first, b"old ELF").unwrap();
         fs::write(&rom, b"old ROM").unwrap();
         let stages = vec![
@@ -144,10 +154,28 @@ mod tests {
             Stage::new(&second, b"other ELF").unwrap(),
             Stage::new(&rom, b"new ROM").unwrap(),
         ];
-        fs::remove_file(stages[2].scratch.0.join("new")).unwrap();
-        assert!(replace(stages).is_err());
+        fs::remove_file(&stages[2].staged_file).unwrap();
+        assert!(install_staged(stages).is_err());
         assert_eq!(fs::read(first).unwrap(), b"old ELF");
         assert!(!second.exists());
         assert_eq!(fs::read(rom).unwrap(), b"old ROM");
+    }
+
+    #[test]
+    fn keeps_the_backup_when_the_destination_cannot_be_restored() {
+        let tmp = Scratch::create_in(&std::env::temp_dir()).unwrap();
+        let destination = tmp.path().join("demo.out");
+        fs::write(&destination, b"old ELF").unwrap();
+        let staged = Stage::new(&destination, b"new ELF").unwrap();
+        let backup = staged.backup.clone().unwrap();
+        staged.install().unwrap();
+
+        // A file cannot be renamed over a directory.
+        fs::remove_file(&destination).unwrap();
+        fs::create_dir(&destination).unwrap();
+        let error = staged.restore().unwrap_err();
+
+        assert!(error.ends_with(&format!("recovery path: {}", backup.display())));
+        assert_eq!(fs::read(backup).unwrap(), b"old ELF");
     }
 }

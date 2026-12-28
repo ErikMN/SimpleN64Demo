@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{elf, output, spec};
+use crate::{elf, output, scratch::Scratch, spec};
 
 pub const CODE_START: usize = 0x1000;
 const IPL3_START: usize = 0x40;
@@ -37,7 +37,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     let scratch = Scratch::create_in(Path::new("."))?;
     let root = std::env::var("ROOT").ok();
     let tools = LinkTools {
-        directory: &scratch.0,
+        directory: scratch.path(),
         root: root.as_deref(),
     };
     let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
@@ -273,7 +273,7 @@ pub fn fix_headers(args: &[OsString]) -> Result<(), String> {
                 .map_err(|e| format!("{}: {e}", path.display()))?
                 .permissions();
             let scratch = Scratch::create_in(path.parent().ok_or("ROM needs a parent directory")?)?;
-            let staged = scratch.0.join("rom");
+            let staged = scratch.path().join("rom");
             write(&staged, &rom)?;
             fs::set_permissions(&staged, permissions)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -325,26 +325,6 @@ fn read_limited(path: &Path, max: usize) -> Result<Vec<u8>, String> {
 
 fn write(path: &Path, data: &[u8]) -> Result<(), String> {
     fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-pub struct Scratch(pub PathBuf);
-
-impl Scratch {
-    pub fn create_in(parent: &Path) -> Result<Self, String> {
-        let time = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            .as_nanos();
-        let path = parent.join(format!(".n64rom-{}-{time}", std::process::id()));
-        fs::create_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }
 
 fn image(ipl3: &[u8], payload: &[u8], minimum: usize, entry: u32) -> Result<Vec<u8>, String> {

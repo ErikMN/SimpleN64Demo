@@ -10,6 +10,7 @@ mod elf;
 mod help;
 mod output;
 mod rom;
+mod scratch;
 mod spec;
 
 use std::ffi::{OsStr, OsString};
