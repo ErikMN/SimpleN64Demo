@@ -58,6 +58,19 @@ def sdk_demos(sdk):
     return demos
 
 
+def patch_sdk(sdk_copy, patch):
+    """Apply a patch to the disposable SDK copy without using any Git index."""
+    # If TMPDIR is inside a Git checkout, plain git apply can silently skip
+    # every path. Disable repository discovery and use only the SDK copy.
+    result = subprocess.run(
+        ["git", f"--git-dir={os.devnull}", "--work-tree=.", "apply",
+         "--no-index", "--whitespace=nowarn", str(patch.resolve())],
+        cwd=sdk_copy, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(
+            f"SDK does not match the Linux demo patch:\n{result.stderr.strip()}")
+
+
 def tools_for_build(work, tool, toolchain):
     bin_dir = work / "bin"
     entry_points = work / "n64rom"
@@ -350,6 +363,8 @@ def main():
     parser.add_argument("--toolchain", type=Path, default=REPO / "n64chain")
     parser.add_argument("--match", default="",
                         help="only try demo paths containing this text")
+    parser.add_argument("--linux-sdk", action="store_true",
+                        help="apply the Linux build patch to the temporary SDK copy")
     parser.add_argument("--timeout", type=int, default=60,
                         help="maximum seconds per demo (default: 60)")
     args = parser.parse_args()
@@ -393,6 +408,14 @@ def main():
         # Copy the whole SDK once so relative includes such as ../Texture still resolve.
         if any(source.is_relative_to(sdk) for source, _, _ in cases):
             shutil.copytree(sdk, sdk_copy)
+            if args.linux_sdk:
+                try:
+                    patch_sdk(sdk_copy, Path(
+                        __file__).with_name("sdk-linux.patch"))
+                except (OSError, RuntimeError) as error:
+                    parser.error(str(error))
+                print("Applied the Linux build patch to the temporary SDK.", flush=True)
+                print("SDK mode: Linux build patch", file=report)
         else:
             sdk_copy = sdk
         root = sdk_copy / "ultra"

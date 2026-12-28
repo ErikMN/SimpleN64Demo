@@ -162,6 +162,17 @@ This builds the current tool and tries the default Make target in each SDK direc
 It also builds both project demos. Builds run in temporary copies and do not launch an emulator.
 Each directory gets one result, even if it has several spec variants. `DEMO` filters by path.
 
+To test with the [Linux build fixes](tests/sdk-linux.patch), use Git and run:
+
+```sh
+make -C tools/n64rom test-demos-linux
+make -C tools/n64rom test-demos-linux DEMO=demos/overlay
+```
+
+The runner applies the patch only to its temporary SDK copy. It leaves the installed SDK unchanged.
+The patch fixes build paths, filename case, and compiler and linker settings.
+It does not include SDK assets or generated files. Use `test-demos` for the unpatched SDK baseline.
+
 - **PASS:** A ROM survived Make and passed size, boot data, startup address, and checksum checks.
   The build must write a fresh MIPS ELF header with a matching entry address.
   The sweep does not validate the ELF section table or test debugger usability.

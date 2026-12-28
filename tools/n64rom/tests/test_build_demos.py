@@ -5,10 +5,11 @@ Use small Makefiles and a stand-in ROM tool so these tests need neither the SDK 
 
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 
-from build_demos import build_demo, checksum_6102, tools_for_build
+from build_demos import build_demo, checksum_6102, patch_sdk, tools_for_build
 
 
 FAKE_TOOL = """#!/bin/sh
@@ -66,7 +67,8 @@ class DemoReportTest(unittest.TestCase):
 
     def test_exe_aliases_work_and_record_the_rom(self):
         self.assertEqual(
-            self.build("all:\n\tmild.exe -rdemo.n64 spec\n\tmakemask.exe demo.n64\n"),
+            self.build(
+                "all:\n\tmild.exe -rdemo.n64 spec\n\tmakemask.exe demo.n64\n"),
             ("PASS", "demo.n64"),
         )
 
@@ -76,7 +78,8 @@ class DemoReportTest(unittest.TestCase):
             self.build(recipe),
             ("ROM FAIL", "demo.n64: ROM build did not produce an ELF"),
         )
-        stale = bytes.fromhex("7f454c46010201") + bytes(11) + bytes.fromhex("0008") + bytes(4)
+        stale = bytes.fromhex("7f454c46010201") + \
+            bytes(11) + bytes.fromhex("0008") + bytes(4)
         (self.directory / "rom.out").write_bytes(stale + bytes.fromhex("80002000"))
         self.assertEqual(
             self.build(recipe),
@@ -173,6 +176,27 @@ class DemoReportTest(unittest.TestCase):
                 "all: old.n64\nold.n64: input.o\n\tmild -r old.n64 spec\n"),
             ("PASS", "old.n64"),
         )
+
+
+@unittest.skipUnless(shutil.which("git"), "Git is needed")
+class SdkPatchTest(unittest.TestCase):
+    def test_patch_does_not_use_the_parent_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            checkout = Path(temp)
+            subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+            sdk_copy = checkout / "scratch" / "SDK"
+            sdk_copy.mkdir(parents=True)
+            (checkout / "Makefile").write_text("outside the SDK\n")
+            makefile = sdk_copy / "Makefile"
+            makefile.write_text("before\n")
+            patch = checkout / "test.patch"
+            patch.write_text(
+                "--- a/Makefile\n+++ b/Makefile\n@@ -1 +1 @@\n-before\n+after\n")
+
+            patch_sdk(sdk_copy, patch)
+
+            self.assertEqual(makefile.read_text(), "after\n")
+            self.assertEqual((checkout / "Makefile").read_text(), "outside the SDK\n")
 
 
 class ChecksumTest(unittest.TestCase):

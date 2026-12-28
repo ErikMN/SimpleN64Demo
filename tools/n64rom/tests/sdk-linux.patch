@@ -1,0 +1,215 @@
+diff --git a/nintendo/n64kit/HVQ/HVQ/sample/Makefile b/nintendo/n64kit/HVQ/HVQ/sample/Makefile
+index 47226a1..8fd7891 100644
+--- a/nintendo/n64kit/HVQ/HVQ/sample/Makefile
++++ b/nintendo/n64kit/HVQ/HVQ/sample/Makefile
+@@ -32,16 +32,16 @@ HVQLIBDIR = ../libhvq2/lib
+ HVQINCDIR = ../libhvq2/lib
+ 
+ #  Directory holding the HVQ microcode
+-HVQUCODEDIR = ..\libhvq2\rspcode
++HVQUCODEDIR = ../libhvq2/rspcode
+ ######################################################################
+ 
+ LCINCS = -I. -I$(HVQINCDIR)
+ LCOPTS = -O2 -G0 -g -Wall
+ LCDEFS = -D_LANGUAGE_C -DMAXWIDTH=$(MAXWIDTH) -DMAXHEIGHT=$(MAXHEIGHT) -DCFB_FORMAT=$(CFB_FORMAT) -DUSE_RSP=$(USE_RSP)
+ 
+-LIBS = -L$(HVQLIBDIR) -lhvq2 -L$(ROOT)/usr/lib -lgultra -L$(ROOT)/gcc/mipse/lib -lkmc
++LIBS = -L$(HVQLIBDIR) -lhvq2 -L$(ROOT)/usr/lib -lgultra -L$(GCCDIR)/mipse/lib -lkmc
+ 
+-UCODE = $(HVQUCODEDIR)\hvq2sp$(CFB_FORMAT).o
++UCODE = $(HVQUCODEDIR)/hvq2sp$(CFB_FORMAT).o
+ 
+ ROM = sample.n64
+ 
+diff --git a/nintendo/n64kit/HVQ/HVQ/sample/spec b/nintendo/n64kit/HVQ/HVQ/sample/spec
+index f7e7394..f9ffdc9 100644
+--- a/nintendo/n64kit/HVQ/HVQ/sample/spec
++++ b/nintendo/n64kit/HVQ/HVQ/sample/spec
+@@ -22,7 +22,7 @@ beginseg
+ 	include "codesegment.o"
+ #if USE_RSP
+ 	include "$(ROOT)/usr/lib/PR/rspboot.o"
+-	include "..\libhvq2\rspcode\hvq2sp1.o" /* HVQ2 microcode */
++	include "../libhvq2/rspcode/hvq2sp1.o" /* HVQ2 microcode */
+ #endif
+ endseg
+ 
+diff --git a/nintendo/n64kit/HVQ/HVQM/sample/Makefile b/nintendo/n64kit/HVQ/HVQM/sample/Makefile
+index 9d32c52..2593841 100644
+--- a/nintendo/n64kit/HVQ/HVQM/sample/Makefile
++++ b/nintendo/n64kit/HVQ/HVQM/sample/Makefile
+@@ -45,7 +45,7 @@ LCINCS = -I. -I$(HVQMINCDIR)
+ LCOPTS = -O2 -G0 -g
+ LCDEFS = -D_LANGUAGE_C -DMAXWIDTH=$(MAXWIDTH) -DMAXHEIGHT=$(MAXHEIGHT) -DCFB_FORMAT=$(CFB_FORMAT) -DUSE_RSP=$(USE_RSP) -DSYNC_VIDEO=$(SYNC_VIDEO)
+ 
+-LIBS = -L$(HVQMLIBDIR) -lhvqm2 -L$(ROOT)/usr/lib -lgultra -L$(ROOT)/gcc/mipse/lib -lkmc
++LIBS = -L$(HVQMLIBDIR) -lhvqm2 -L$(ROOT)/usr/lib -lgultra -L$(GCCDIR)/mipse/lib -lkmc
+ 
+ #UCODE = $(HVQMUCODEDIR)/hvqm2sp$(CFB_FORMAT).o
+ 
+@@ -71,7 +71,7 @@ default: $(ROM)
+ include $(COMMONRULES)
+ 
+ $(ROM): $(CODESEGMENT) $(DATAOBJECTS) $(HVQMFILE) $(SPECFILE) Makefile
+-	$(MAKEROM) -E -DUSE_RSP=$(USE_RSP) -DHVQMFILE="$(HVQMFILE)" -r $(ROM) -e $(SYM) $(SPECFILE)
++	$(MAKEROM) -DUSE_RSP=$(USE_RSP) -DHVQMFILE="$(HVQMFILE)" -r $(ROM) -e $(SYM) $(SPECFILE)
+ 
+ $(CODESEGMENT): $(CODEOBJECTS)
+ 	$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LIBS)
+diff --git a/nintendo/n64kit/niff/mtv/src/makefile b/nintendo/n64kit/niff/mtv/src/makefile
+index 205b97d..b255386 100644
+--- a/nintendo/n64kit/niff/mtv/src/makefile
++++ b/nintendo/n64kit/niff/mtv/src/makefile
+@@ -1,21 +1,21 @@
+-N64KITDIR	= c:\nintendo\n64kit
+-NUSYSINCDIR	= $(N64KITDIR)\nusys\include
+-NUSYSLIBDIR	= $(N64KITDIR)\nusys\lib
+-
+-N64GCC_PATH = $(ROOT)\gcc\mipse
+-N64GCC_BIN	= $(N64GCC_PATH)\bin
+-N64GCC_INC	= $(ROOT)\usr\include
+-CC			= $(N64GCC_BIN)\gcc
+-AS			= $(N64GCC_BIN)\as
+-LD			= $(N64GCC_BIN)\ld
++N64KITDIR	= c:\nintendo/n64kit
++NUSYSINCDIR	= $(N64KITDIR)/nusys/include
++NUSYSLIBDIR	= $(N64KITDIR)/nusys/lib
++
++N64GCC_PATH = $(GCCDIR)/mipse
++N64GCC_BIN	= $(N64GCC_PATH)/bin
++N64GCC_INC	= $(ROOT)/usr/include
++CC			= $(N64GCC_BIN)/gcc
++AS			= $(N64GCC_BIN)/as
++LD			= $(N64GCC_BIN)/ld
+ MAKEROM		= mild
+ 
+ APP			= texv.out
+ 
+ .c.o:
+-		$(CC) -g -G O -c $(CC_INC) $(CC_DEF) $<
++		$(CC) -g -fcommon -G 0 -mabi=32 -march=vr4300 -mtune=vr4300 -D_ULTRA64 -D__EXTENSIONS__ -c $(CC_INC) $(CC_DEF) $<
+ 
+-CC_INC		= -I. -I$(N64GCC_INC)\pr -I$(N64GCC_INC) -I$(NUSYSINCDIR)
++CC_INC		= -I. -I$(N64GCC_INC)/PR -I$(N64GCC_INC) -I$(NUSYSINCDIR)
+ CC_DEF		= -DF3DEX_GBI -D_WIN32 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32
+ 
+ OPTIMIZER	= -g
+@@ -25,7 +25,7 @@ TARGETS		= texv.N64
+ CODEFILES	= main.c gfx.c game.c mesh.c bg.c letters.c menu.c
+ 
+ DATAOBJECTS	= $(CODEFILES:.c=.o)
+-CODEOBJECTS	= $(DATAOBJECTS) $(NUSYSLIBDIR)\nusys.o
++CODEOBJECTS	= $(DATAOBJECTS) $(NUSYSLIBDIR)/nusys.o
+ 
+ CODESEGMENT	= codesegment.o
+ 
+diff --git a/nintendo/n64kit/nusys/sample/nunospak/pakmenu.h b/nintendo/n64kit/nusys/sample/nunospak/pakmenu.h
+index 6ce24e8..6cfecb7 100644
+--- a/nintendo/n64kit/nusys/sample/nunospak/pakmenu.h
++++ b/nintendo/n64kit/nusys/sample/nunospak/pakmenu.h
+@@ -260,7 +260,7 @@
+ 
+ #define	SAVE_BITMAP	0x80280000
+ 
+-#define	F_ADRS(n)	((FONT_CODE_##n##-FONT_CODE_TOP) * FONT_HT)
++#define	F_ADRS(n)	((FONT_CODE_##n - FONT_CODE_TOP) * FONT_HT)
+ 
+ #define FONT_CODE_QSKIP	0x01
+ #define FONT_CODE_TOP	0x0f
+diff --git a/nintendo/n64kit/texedit/AnimeViewer/monitor/makefile b/nintendo/n64kit/texedit/AnimeViewer/monitor/Makefile
+similarity index 87%
+rename from nintendo/n64kit/texedit/AnimeViewer/monitor/makefile
+rename to nintendo/n64kit/texedit/AnimeViewer/monitor/Makefile
+index 09af299..dcc49e5 100644
+--- a/nintendo/n64kit/texedit/AnimeViewer/monitor/makefile
++++ b/nintendo/n64kit/texedit/AnimeViewer/monitor/Makefile
+@@ -5,7 +5,7 @@ include $(ROOT)/usr/include/make/PRdefs
+ # The directory which has the include file and library of NuSYSTEM
+ #
+ 
+-N64KITDIR	= c:\nintendo\n64kit
++N64KITDIR	= c:\nintendo/n64kit
+ NUSYSINCDIR  = $(N64KITDIR)/nusys/include
+ NUSYSLIBDIR  = $(N64KITDIR)/nusys/lib
+ 
+@@ -49,7 +49,7 @@ OBJECTS =	$(CODESEGMENT)
+ 
+ #LDFLAGS = $(MKDEPOPT) -L$(LIB) -L$(NUSYSLIBDIR) -lnusys_d -lgultra_d -L$(GCCDIR)/mipse/lib -lkmc
+ 
+-default:        animation
++default: $(TARGETS)
+ 
+ $(CODESEGMENT):	$(CODEOBJECTS) $(DATAOBJECTS) Makefile
+ 		$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(DATAOBJECTS) $(LDFLAGS)
+@@ -57,8 +57,6 @@ $(CODESEGMENT):	$(CODEOBJECTS) $(DATAOBJECTS) Makefile
+ $(TARGETS):	$(OBJECTS)
+ 		$(MAKEROM) spec -I$(NUSYSINCDIR) -r $(TARGETS) -e $(APP)
+ 
+-anmdata.c anmdata.h:	anmview.taf
+-		./anmview.exe $< -o anmdata.c -e anmdata.h
+ 
+ clean::
+ 		@-del *.BAK
+diff --git a/nintendo/n64kit/texedit/SDK/Preview/monitor/makefile b/nintendo/n64kit/texedit/SDK/Preview/monitor/Makefile
+similarity index 93%
+rename from nintendo/n64kit/texedit/SDK/Preview/monitor/makefile
+rename to nintendo/n64kit/texedit/SDK/Preview/monitor/Makefile
+index 1fa8ffd..dcdeebf 100644
+--- a/nintendo/n64kit/texedit/SDK/Preview/monitor/makefile
++++ b/nintendo/n64kit/texedit/SDK/Preview/monitor/Makefile
+@@ -8,7 +8,7 @@ include $(ROOT)/usr/include/make/PRdefs
+ # NuSYSTEM directories containing the include file and the library
+ # <<< NuSYSTEM のインクルードファイルとライブラリが存在するディレクトリ >>>
+ #
+-N64KITDIR    = c:\nintendo\n64kit
++N64KITDIR    = c:\nintendo/n64kit
+ NUSYSINCDIR  = $(N64KITDIR)/nusys/include
+ NUSYSLIBDIR  = $(N64KITDIR)/nusys/lib
+ 
+diff --git a/ultra/usr/include/PR/gbi.h b/ultra/usr/include/PR/gbi.h
+index a5a04f0..643b57f 100644
+--- a/ultra/usr/include/PR/gbi.h
++++ b/ultra/usr/include/PR/gbi.h
+@@ -2404,11 +2404,11 @@ typedef union {
+         gsSPLoadUcodeEx((uc_start), (uc_dstart), SP_UCODE_DATA_SIZE)
+ 
+ #define	gSPLoadUcodeL(pkt, ucode)					\
+-        gSPLoadUcode((pkt), OS_K0_TO_PHYSICAL(&##ucode##TextStart),	\
+-		            OS_K0_TO_PHYSICAL(&##ucode##DataStart))
++        gSPLoadUcode((pkt), OS_K0_TO_PHYSICAL(&ucode##TextStart),	\
++		            OS_K0_TO_PHYSICAL(&ucode##DataStart))
+ #define	gsSPLoadUcodeL(ucode)						\
+-        gsSPLoadUcode(OS_K0_TO_PHYSICAL(&##ucode##TextStart),		\
+-		      OS_K0_TO_PHYSICAL(&##ucode##DataStart))
++        gsSPLoadUcode(OS_K0_TO_PHYSICAL(&ucode##TextStart),		\
++		      OS_K0_TO_PHYSICAL(&ucode##DataStart))
+ #endif
+ 
+ #ifdef	F3DEX_GBI_2
+diff --git a/ultra/usr/src/pr/demos/gs2dex/Makefile b/ultra/usr/src/pr/demos/gs2dex/Makefile
+index 915e201..2778fab 100644
+--- a/ultra/usr/src/pr/demos/gs2dex/Makefile
++++ b/ultra/usr/src/pr/demos/gs2dex/Makefile
+@@ -34,7 +34,7 @@ STATICFILES =	static.c texture.c sprite_ball.c
+ STATICOBJECTS =	$(STATICFILES:.c=.o)
+ STATICSEGMENT =	staticsegment.o
+ 
+-BGFILES =	l2_tv.c
++BGFILES =	L2_TV.c
+ BGOBJECTS =	$(BGFILES:.c=.o)
+ 
+ DATAFILES =	system_cfb.c system_rspbuf.c
+diff --git a/ultra/usr/src/pr/demos/overlay/Makefile b/ultra/usr/src/pr/demos/overlay/Makefile
+index b2b8bae..3801e69 100644
+--- a/ultra/usr/src/pr/demos/overlay/Makefile
++++ b/ultra/usr/src/pr/demos/overlay/Makefile
+@@ -58,7 +58,7 @@ include $(COMMONRULES)
+ # the kernel segment.
+ #
+ kernel.o:	$(KERNOBJECTS) Makefile
+-		$(LD) -o $@ -r $(KERNOBJECTS) $(LDFLAGS)
++		$(LD) -u guOrtho -u guRotate -u guTranslate -o $@ -r $(KERNOBJECTS) $(LDFLAGS)
+ 
+ ifeq ($(FINAL), YES)
+ $(TARGETS) $(APP):      spec $(OBJECTS)
