@@ -171,7 +171,8 @@ make -C tools/n64rom test-demos-linux DEMO=demos/overlay
 
 The runner applies the patch only to its temporary SDK copy. It leaves the installed SDK unchanged.
 The patch fixes build paths, filename case, and compiler and linker settings.
-It does not include SDK assets or generated files. Use `test-demos` for the unpatched SDK baseline.
+The runner also removes trailing DOS end-of-file markers from source and Makefiles in that copy.
+The patch does not include SDK assets or generated files. Use `test-demos` for the unpatched SDK baseline.
 
 - **PASS:** A ROM survived Make and passed size, boot data, startup address, and checksum checks.
   The build must write a fresh MIPS ELF header with a matching entry address.

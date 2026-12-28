@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from build_demos import build_demo, checksum_6102, patch_sdk, tools_for_build
+from build_demos import build_demo, checksum_6102, patch_sdk, strip_dos_eof, tools_for_build
 
 
 FAKE_TOOL = """#!/bin/sh
@@ -183,7 +183,8 @@ class SdkPatchTest(unittest.TestCase):
     def test_patch_does_not_use_the_parent_checkout(self):
         with tempfile.TemporaryDirectory() as temp:
             checkout = Path(temp)
-            subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+            subprocess.run(["git", "init", "--quiet",
+                           str(checkout)], check=True)
             sdk_copy = checkout / "scratch" / "SDK"
             sdk_copy.mkdir(parents=True)
             (checkout / "Makefile").write_text("outside the SDK\n")
@@ -196,7 +197,33 @@ class SdkPatchTest(unittest.TestCase):
             patch_sdk(sdk_copy, patch)
 
             self.assertEqual(makefile.read_text(), "after\n")
-            self.assertEqual((checkout / "Makefile").read_text(), "outside the SDK\n")
+            self.assertEqual(
+                (checkout / "Makefile").read_text(), "outside the SDK\n")
+
+
+class DosEofTest(unittest.TestCase):
+    def test_removes_only_trailing_markers_from_build_text(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sdk = Path(temp)
+            cases = {
+                "header.H": (
+                    b"prefix\x1a suffix\r\n\x1a\r\n\x1a\r\n",
+                    b"prefix\x1a suffix\r\n\r\n\r\n",
+                ),
+                "Makefile": (b"all:\n\x1a", b"all:\n"),
+                "boot.s": (b"nop\n\x1a \t", b"nop\n \t"),
+                "clean.c": (b"int value;\n", b"int value;\n"),
+                "spec": (b"endseg\n\x1a", b"endseg\n\x1a"),
+                "asset.bin": (b"data\x1a", b"data\x1a"),
+            }
+            for name, (original, _) in cases.items():
+                (sdk / name).write_bytes(original)
+
+            self.assertEqual(strip_dos_eof(sdk), 3)
+            for name, (_, expected) in cases.items():
+                with self.subTest(name=name):
+                    self.assertEqual((sdk / name).read_bytes(), expected)
+            self.assertEqual(strip_dos_eof(sdk), 0)
 
 
 class ChecksumTest(unittest.TestCase):

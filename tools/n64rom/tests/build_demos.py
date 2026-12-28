@@ -71,6 +71,27 @@ def patch_sdk(sdk_copy, patch):
             f"SDK does not match the Linux demo patch:\n{result.stderr.strip()}")
 
 
+def strip_dos_eof(sdk_copy):
+    """Remove trailing DOS EOF markers from source and Makefiles in the SDK copy."""
+    makefile_names = {name.lower() for name in MAKEFILES}
+    changed = 0
+    for path in sdk_copy.rglob("*"):
+        if (path.suffix.lower() not in {".c", ".h", ".s"}
+                and path.name.lower() not in makefile_names):
+            continue
+        if not path.is_file() or path.is_symlink():
+            continue
+
+        # Strip Ctrl-Z only from the tail, keeping whitespace and line endings.
+        original = path.read_bytes()
+        end = len(original.rstrip(b" \t\r\n\x1a"))
+        tail = original[end:]
+        if b"\x1a" in tail:
+            path.write_bytes(original[:end] + tail.replace(b"\x1a", b""))
+            changed += 1
+    return changed
+
+
 def tools_for_build(work, tool, toolchain):
     bin_dir = work / "bin"
     entry_points = work / "n64rom"
@@ -412,10 +433,14 @@ def main():
                 try:
                     patch_sdk(sdk_copy, Path(
                         __file__).with_name("sdk-linux.patch"))
+                    changed = strip_dos_eof(sdk_copy)
                 except (OSError, RuntimeError) as error:
                     parser.error(str(error))
                 print("Applied the Linux build patch to the temporary SDK.", flush=True)
-                print("SDK mode: Linux build patch", file=report)
+                print(
+                    f"Removed trailing DOS EOF markers from {changed} files.", flush=True)
+                print(
+                    f"SDK mode: Linux build patch (DOS EOF cleanup: {changed} files)", file=report)
         else:
             sdk_copy = sdk
         root = sdk_copy / "ultra"
