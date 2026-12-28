@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{CODE_START, IPL3_START, LinkTools, MAX_SIZE, boot_path, image, read_limited};
-use crate::spec::linker::{Wave, WaveRom};
+use crate::spec::linker::{StartupPlacement, Wave, WaveRom};
 use crate::{elf, output};
 
 const ROM_SYMBOLS: [&str; 2] = ["RomStart", "RomEnd"];
@@ -36,7 +36,14 @@ pub(super) fn build(
 ) -> Result<(), String> {
     let segment_names = segment_names(waves);
     let boot_segment = waves[0].boot_segment_name();
-    let plan = measure_rom_layout(tools, waves, &segment_names, boot_segment)?;
+    let (mut plan, startup_overlaps) =
+        measure_rom_layout(tools, waves, &segment_names, boot_segment)?;
+    let mut tools = *tools;
+    if startup_overlaps && waves[0].has_startup_fallback() {
+        // BOOT is shared. If one wave needs the fallback, every wave must use it.
+        tools.startup = StartupPlacement::Default;
+        (plan, _) = measure_rom_layout(&tools, waves, &segment_names, boot_segment)?;
+    }
 
     // The extracted payload starts after the header and boot code, at CODE_START.
     let startup_end = plan.rom_offsets[boot_segment] as usize - CODE_START;
@@ -124,8 +131,9 @@ fn measure_rom_layout<'a>(
     waves: &[Wave<'a>],
     segment_names: &[&str],
     boot_segment: &str,
-) -> Result<RomLayoutPlan<'a>, String> {
+) -> Result<(RomLayoutPlan<'a>, bool), String> {
     let mut plan = RomLayoutPlan::default();
+    let mut startup_overlaps = false;
 
     // Link each wave once to measure its segments. References to other waves
     // use placeholder values here, so none of these bytes go into the ROM.
@@ -137,7 +145,7 @@ fn measure_rom_layout<'a>(
             ));
         }
         let other_symbols = other_wave_symbols(wave, segment_names, None);
-        tools.link(
+        let linked = tools.link(
             wave,
             Some(&WaveRom {
                 rom_offsets: &HashMap::new(),
@@ -147,10 +155,11 @@ fn measure_rom_layout<'a>(
             false,
             &elf::RamOverlap::Ignore,
         )?;
+        startup_overlaps |= linked.startup_overlaps;
         let symbols = read_linked_symbols(tools.directory)?;
         plan.add_wave(wave, &symbols)?;
     }
-    Ok(plan)
+    Ok((plan, startup_overlaps))
 }
 
 pub(super) fn elf_destinations(

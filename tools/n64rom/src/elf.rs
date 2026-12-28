@@ -26,7 +26,12 @@ pub enum RamOverlap {
     Ignore,
 }
 
-pub fn validate(elf: &[u8], expected: &[OutputSection], overlap: RamOverlap) -> Result<(), String> {
+// Report a startup conflict even for measurement links that ignore RAM overlaps.
+pub fn validate(
+    elf: &[u8],
+    expected: &[OutputSection],
+    overlap: RamOverlap,
+) -> Result<bool, String> {
     let bad_header = "invalid ELF32 MIPS section table";
     if elf.get(..7) != Some(b"\x7fELF\x01\x02\x01") || field16(elf, 18)? != 8 {
         return Err("expected a big-endian ELF32 MIPS executable".into());
@@ -47,6 +52,7 @@ pub fn validate(elf: &[u8], expected: &[OutputSection], overlap: RamOverlap) -> 
     )?;
 
     let mut ranges: Vec<(&str, Range<u32>)> = Vec::new();
+    let mut startup_overlaps = false;
     for header in headers.chunks_exact(entry_size) {
         let flags = field32(header, 8)?;
         let size = field32(header, 20)?;
@@ -81,11 +87,15 @@ pub fn validate(elf: &[u8], expected: &[OutputSection], overlap: RamOverlap) -> 
             .ok_or_else(|| format!("{name}: unsupported address range at {address:#010x}"))?;
         // NOTE: A numbered segment is an RSP slot, not a physical RAM address.
         // A demo can load different ROM assets into that slot at different times.
-        if section.slot.is_some() || matches!(overlap, RamOverlap::Ignore) {
+        if section.slot.is_some() {
             continue;
         }
         for (other, used) in &ranges {
             if range.start < used.end && used.start < range.end {
+                startup_overlaps |= name == ".startup" || *other == ".startup";
+                if matches!(overlap, RamOverlap::Ignore) {
+                    continue;
+                }
                 let message = format!(
                     "memory overlap: {name} and {other} at {:#010x}",
                     range.start.max(used.start)
@@ -98,7 +108,7 @@ pub fn validate(elf: &[u8], expected: &[OutputSection], overlap: RamOverlap) -> 
         }
         ranges.push((name, range));
     }
-    Ok(())
+    Ok(startup_overlaps)
 }
 
 fn memory_range(start: u32, size: u32, slot: Option<u32>) -> Option<Range<u32>> {

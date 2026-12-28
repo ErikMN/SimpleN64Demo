@@ -72,6 +72,15 @@ impl<'a> Wave<'a> {
         self.segments[0].name.unwrap()
     }
 
+    pub fn has_startup_fallback(&self) -> bool {
+        let Some(Placement::Address(address)) = self.segments[0].segment.placement else {
+            return false;
+        };
+        // At the default address there must still be room to reach fixed BOOT.
+        let window = MIN_BOOT_OFFSET + STARTUP_SPACE + 1..MIN_BOOT_OFFSET + BOOT_LOAD_SIZE;
+        rdram_range(address, 1).is_some_and(|range| window.contains(&range.start))
+    }
+
     pub fn segments(&self) -> impl Iterator<Item = (&'a str, u32)> + '_ {
         self.segments
             .iter()
@@ -88,6 +97,12 @@ impl<'a> Wave<'a> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StartupPlacement {
+    Compact,
+    Default,
+}
+
 pub struct WaveRom<'a> {
     pub rom_offsets: &'a HashMap<&'a str, u32>,
     pub rom_end: Option<u32>,
@@ -100,7 +115,14 @@ pub fn emit_with_startup(
     startup: &str,
     raw_object: &str,
 ) -> Result<Layout, String> {
-    emit_wave(&single_wave(spec)?, root, startup, raw_object, None)
+    emit_wave(
+        &single_wave(spec)?,
+        root,
+        startup,
+        raw_object,
+        None,
+        StartupPlacement::Compact,
+    )
 }
 
 pub fn emit_wave(
@@ -109,6 +131,7 @@ pub fn emit_wave(
     startup: &str,
     raw_object: &str,
     rom: Option<&WaveRom<'_>>,
+    placement: StartupPlacement,
 ) -> Result<Layout, String> {
     if let Some(block) = wave
         .spec
@@ -147,7 +170,10 @@ pub fn emit_wave(
                     "BOOT address {address:#010x} must be at physical offset {MIN_BOOT_OFFSET:#x} or later to protect the boot parameters and NMI buffer"
                 )));
             }
-            fixed_startup_address(wave.spec, address, boot_range.start)
+            match placement {
+                StartupPlacement::Compact => address - STARTUP_SPACE,
+                StartupPlacement::Default => address - boot_range.start + MIN_BOOT_OFFSET,
+            }
         }
         _ => STARTUP_ADDRESS,
     };
@@ -342,39 +368,6 @@ pub fn emit_wave(
         raw_assembly,
         sections,
     })
-}
-
-fn fixed_startup_address(spec: &Spec<'_>, address: u32, physical: u32) -> u32 {
-    let default_offset = MIN_BOOT_OFFSET;
-    let default_address = address - physical + default_offset;
-    let default_window = default_offset + STARTUP_SPACE..default_offset + BOOT_LOAD_SIZE;
-    if default_window.contains(&physical) {
-        // A fixed section below BOOT might extend into the space just before it.
-        // Its size is not known until ld runs, so keep the old startup address in
-        // this layout. Check all waves so every linker pass chooses the same address.
-        let earlier_section = spec.blocks.iter().any(|block| {
-            let Some(Placement::Address(start)) = block.segment.placement else {
-                return false;
-            };
-            let Some(range) = rdram_range(start, 1) else {
-                return false;
-            };
-            (default_offset + STARTUP_SPACE..physical).contains(&range.start)
-                && spec.blocks.iter().any(|wave| {
-                    wave.kind == Kind::Wave
-                        && wave
-                            .includes
-                            .iter()
-                            .any(|include| Some(include.name) == block.name)
-                })
-        });
-        if earlier_section {
-            return default_address;
-        }
-    }
-
-    // Otherwise keep startup close to BOOT instead of loading an empty gap.
-    address - STARTUP_SPACE
 }
 
 fn resolve_object_placement(

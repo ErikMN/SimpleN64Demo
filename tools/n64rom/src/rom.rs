@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::{elf, output, scratch::Scratch, spec};
+use spec::linker::StartupPlacement;
 
 pub const CODE_START: usize = 0x1000;
 const IPL3_START: usize = 0x40;
@@ -41,6 +42,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     let tools = LinkTools {
         directory: scratch.path(),
         root: root.as_deref(),
+        startup: StartupPlacement::Compact,
     };
     let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
     let wave_elfs = if waves.len() > 1 {
@@ -67,7 +69,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
     match waves.as_slice() {
         [] => Err(format!("{label}: ROM build needs at least one wave")),
         [wave] => {
-            let linked = tools.link(wave, None, print_linker_map, &overlap)?;
+            let linked = tools.link_single(wave, print_linker_map, &overlap)?;
             let ipl3 = read_limited(&boot, CODE_START - IPL3_START)?;
             let payload = tools.payload(linked.has_raw)?;
             let rom = image(
@@ -189,17 +191,40 @@ fn parse_rom_size(value: &std::ffi::OsStr) -> Result<usize, String> {
         .ok_or_else(|| "invalid ROM size in megabits".into())
 }
 
+#[derive(Clone, Copy)]
 struct LinkTools<'a> {
     directory: &'a Path,
     root: Option<&'a str>,
+    startup: StartupPlacement,
 }
 
 struct LinkedWave {
     elf: Vec<u8>,
     has_raw: bool,
+    startup_overlaps: bool,
 }
 
 impl LinkTools<'_> {
+    fn link_single(
+        &self,
+        wave: &spec::linker::Wave<'_>,
+        print_map: bool,
+        overlap: &elf::RamOverlap,
+    ) -> Result<LinkedWave, String> {
+        if wave.has_startup_fallback() {
+            // Measure actual allocated sections before choosing whether to move startup.
+            let measured = self.link(wave, None, false, &elf::RamOverlap::Ignore)?;
+            if measured.startup_overlaps {
+                return LinkTools {
+                    startup: StartupPlacement::Default,
+                    ..*self
+                }
+                .link(wave, None, print_map, overlap);
+            }
+        }
+        self.link(wave, None, print_map, overlap)
+    }
+
     fn link(
         &self,
         wave: &spec::linker::Wave<'_>,
@@ -212,7 +237,8 @@ impl LinkTools<'_> {
         let raw_object = self.directory.join("raw.o");
         let startup_name = startup.to_str().ok_or("startup path is not UTF-8")?;
         let raw_name = raw_object.to_str().ok_or("RAW object path is not UTF-8")?;
-        let layout = spec::linker::emit_wave(wave, self.root, startup_name, raw_name, rom)?;
+        let layout =
+            spec::linker::emit_wave(wave, self.root, startup_name, raw_name, rom, self.startup)?;
         write(&script, layout.script.as_bytes())?;
         if !startup.exists() {
             assemble(&self.directory.join("startup.s"), &startup, crate::STARTUP)?;
@@ -238,8 +264,18 @@ impl LinkTools<'_> {
             .arg(&elf))?;
         let elf = read_limited(&elf, 2 * MAX_SIZE)?;
         // IMPORTANT: ld can keep an unexpected section that objcopy would silently omit from the ROM.
-        elf::validate(&elf, &layout.sections, *overlap)?;
-        Ok(LinkedWave { elf, has_raw })
+        let startup_overlaps = elf::validate(&elf, &layout.sections, *overlap)?;
+        if startup_overlaps && self.startup == StartupPlacement::Default {
+            return Err(format!(
+                "wave {:?}: both startup locations overlap another RAM section",
+                wave.name
+            ));
+        }
+        Ok(LinkedWave {
+            elf,
+            has_raw,
+            startup_overlaps,
+        })
     }
 
     fn payload(&self, has_raw: bool) -> Result<Vec<u8>, String> {

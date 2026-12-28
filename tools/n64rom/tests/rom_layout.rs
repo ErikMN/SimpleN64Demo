@@ -628,6 +628,73 @@ beginwave name demo include boot include buffer endwave
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
+fn fixed_boot_selects_startup_from_the_linked_ram_ranges() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    for (name, source) in [
+        (
+            "large",
+            ".text\n.globl boot\nboot:\n nop\n .space 0x90000\n",
+        ),
+        ("small", ".text\n.globl boot\nboot:\n nop\n"),
+        ("early", ".bss\n.space 16\n"),
+        ("middle", ".bss\n.space 16\n"),
+        ("below", ".bss\n.space 0x10000\n"),
+    ] {
+        dir.write(&format!("{name}.s"), source);
+        stdout(dir.run(
+            "mips64-elf-as",
+            &[
+                "-EB",
+                "-march=vr4300",
+                "-mabi=32",
+                "-o",
+                &format!("{name}.o"),
+                &format!("{name}.s"),
+            ],
+        ));
+    }
+    let build = |boot, waves, expected: u32| {
+        dir.write("spec", format!(concat!(
+            "beginseg name boot flags BOOT OBJECT address 0x80080000 entry boot stack 0x80200000 include {}.o endseg\n",
+            "beginseg name early flags OBJECT address 0x80000400 include early.o endseg\n",
+            "beginseg name middle flags OBJECT address 0x80010000 include middle.o endseg\n",
+            "beginseg name below flags OBJECT address 0x80070000 include below.o endseg\n",
+            "{}",
+        ), boot, waves));
+        stdout(dir.run(
+            env!("CARGO_BIN_EXE_n64rom"),
+            &["build", "-r", "demo.n64", "-e", "demo.elf", "spec"],
+        ));
+        let rom = fs::read(dir.0.join("demo.n64")).unwrap();
+        assert_eq!(rom[8..12], expected.to_be_bytes());
+    };
+    build(
+        "large",
+        "beginwave name first.elf include boot include middle endwave",
+        0x8007ffc0,
+    );
+    build(
+        "small",
+        "beginwave name first.elf include boot include early include middle endwave",
+        0x8007ffc0,
+    );
+    build(
+        "small",
+        concat!(
+            "beginwave name first.elf include boot include middle endwave\n",
+            "beginwave name second.elf include boot include below endwave\n",
+        ),
+        0x80000400,
+    );
+    for name in ["first.elf", "second.elf"] {
+        let elf = fs::read(dir.0.join(name)).unwrap();
+        assert_eq!(elf[24..28], 0x80000400_u32.to_be_bytes());
+    }
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
 fn fixed_boot_at_default_startup_address_keeps_its_address() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);
