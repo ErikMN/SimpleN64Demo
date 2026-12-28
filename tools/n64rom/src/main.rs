@@ -1,5 +1,10 @@
-// Starts the command-line tool and chooses the native, mild, or makemask interface.
-// Runs the C preprocessor before handing a spec to the inspection or ROM builder code.
+// n64rom builds Nintendo 64 ROMs without the original SDK's mild and makemask tools.
+// It reads a spec file to learn which compiled objects and assets to include and where
+// to place them in ROM and RAM. It generates startup code and a linker script, runs
+// the MIPS tools, and produces a ROM with checksums and a linked ELF for debugging.
+//
+// This file handles the command line. The same executable can be called as n64rom,
+// mild, or makemask so existing SDK Makefiles can keep their familiar commands.
 
 mod elf;
 mod help;
