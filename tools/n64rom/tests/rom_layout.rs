@@ -1276,6 +1276,50 @@ fn build_rejects_empty_specs_and_bad_wave_references_without_writing_outputs() {
 }
 
 #[test]
+fn layout_errors_point_to_the_directive_in_the_included_header() {
+    let dir = Fixture::new();
+    dir.write(
+        "spec",
+        r#"
+beginseg name code include boot.o
+#include "options.h"
+endseg
+beginwave name game include code endwave
+"#,
+    );
+    for (line, invalid, reason) in [
+        (1, "flags BOOT UNKNOWN", "unsupported flags"),
+        (
+            2,
+            "entry bad-symbol",
+            "entry: unsupported linker identifier",
+        ),
+        (3, "stack top - 8", "stack: unsupported linker identifier"),
+        (4, "align 3", "align must be a power of two"),
+        (4, "lba 50", "64DD disk images are not supported"),
+    ] {
+        let mut header = [
+            "flags BOOT OBJECT",
+            "entry boot",
+            "stack 0x80020000",
+            "align 16",
+        ];
+        header[line - 1] = invalid;
+        dir.write("options.h", header.join("\n"));
+        let output = Command::new(env!("CARGO_BIN_EXE_n64rom"))
+            .current_dir(&dir.0)
+            .env("N64ROM_CPP", "cpp")
+            .args(["emit-linker-script", "spec"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        let expected = format!("n64rom: options.h:{line}: segment \"code\": {reason}");
+        assert!(error.starts_with(&expected), "{invalid}: {error}");
+    }
+}
+
+#[test]
 fn build_options_require_a_value_before_the_next_flag() {
     let dir = Fixture::new();
     let tool = env!("CARGO_BIN_EXE_n64rom");

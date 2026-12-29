@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::{Block, Kind, Placement, Spec, number};
+use super::{Block, Keyword, Kind, Placement, Spec, number};
 use crate::elf::{MAX_RDRAM, OutputSection, rdram_range};
 
 const STARTUP_ADDRESS: u32 = 0x8000_0400;
@@ -154,7 +154,10 @@ pub fn emit_wave(
         .iter()
         .find(|block| block.segment.lba.is_some())
     {
-        return Err(block.error("64DD disk images are not supported (lba directive)"));
+        return Err(block.directive_error(
+            Keyword::Lba,
+            "64DD disk images are not supported (lba directive)",
+        ));
     }
     let startup = object_path(startup, None)?;
     let segments = &wave.segments;
@@ -165,13 +168,14 @@ pub fn emit_wave(
         .segment
         .entry
         .ok_or_else(|| boot.error("BOOT segment needs an entry directive"))?;
-    let entry = symbol(entry).map_err(|error| boot.error(format_args!("entry: {error}")))?;
+    let entry = symbol(entry)
+        .map_err(|error| boot.directive_error(Keyword::Entry, format_args!("entry: {error}")))?;
     let stack = boot
         .segment
         .stack
         .ok_or_else(|| boot.error("BOOT segment needs a stack directive"))?;
-    let (stack, stack_symbol) =
-        stack_expression(stack).map_err(|error| boot.error(format_args!("stack: {error}")))?;
+    let (stack, stack_symbol) = stack_expression(stack)
+        .map_err(|error| boot.directive_error(Keyword::Stack, format_args!("stack: {error}")))?;
     // IPL3 starts loading at the startup address written into the ROM header.
     let startup_address = match boot.segment.placement {
         Some(Placement::Address(address)) => {
@@ -233,9 +237,10 @@ pub fn emit_wave(
         if let Some(align) = block.segment.align
             && (align < 4 || !align.is_power_of_two())
         {
-            return Err(block.error(format_args!(
-                "align must be a power of two of at least 4 bytes, got {align}"
-            )));
+            return Err(block.directive_error(
+                Keyword::Align,
+                format_args!("align must be a power of two of at least 4 bytes, got {align}"),
+            ));
         }
         let align = layout_alignment(block);
         let global_offset = rom.and_then(|rom| rom.rom_offsets.get(name));
@@ -276,9 +281,10 @@ pub fn emit_wave(
             .split_whitespace()
             .any(|flag| flag != "OBJECT" && !(is_boot && flag == "BOOT"))
         {
-            return Err(block.error(format_args!(
-                "unsupported flags {flags:?}; use OBJECT, RAW, BOOT or BOOT OBJECT"
-            )));
+            return Err(block.directive_error(
+                Keyword::Flags,
+                format_args!("unsupported flags {flags:?}; use OBJECT, RAW, BOOT or BOOT OBJECT"),
+            ));
         }
 
         let (address_expression, rsp_slot) =
@@ -330,11 +336,19 @@ pub fn emit_wave(
     }
 
     write_boot_assertions(&mut script, boot_name, stack_symbol, rom);
-    if let Some(block) = rest
-        .iter()
-        .find(|block| block.segment.entry.is_some() || block.segment.stack.is_some())
-    {
-        return Err(block.error("entry and stack are only supported on the BOOT segment"));
+    for block in rest {
+        if block.segment.entry.is_some() {
+            return Err(block.directive_error(
+                Keyword::Entry,
+                "entry is only supported on the BOOT segment",
+            ));
+        }
+        if block.segment.stack.is_some() {
+            return Err(block.directive_error(
+                Keyword::Stack,
+                "stack is only supported on the BOOT segment",
+            ));
+        }
     }
     check_rom_sections(&mut script, segments, rom);
     // MILD exposes the start of BOOT to the program. The initial copy begins earlier, at startup.
@@ -523,7 +537,7 @@ fn wave<'a>(spec: &'a Spec<'a>, wave: &'a Block<'a>) -> Result<Wave<'a>, String>
                     format_args!("include refers to unknown segment {:?}", include.name),
                 )
             })?;
-        symbol(include.name).map_err(|error| segment.error(error))?;
+        symbol(include.name).map_err(|error| segment.directive_error(Keyword::Name, error))?;
         segments.push(segment);
     }
     let mut boots = segments.iter().enumerate().filter(|(_, block)| {

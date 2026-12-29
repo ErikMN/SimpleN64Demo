@@ -4,9 +4,10 @@
 pub mod linker;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
     Segment,
     Wave,
@@ -28,7 +29,7 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Keyword {
     Begin(Kind),
     End(Kind),
@@ -119,7 +120,7 @@ struct Segment<'a> {
 struct Block<'a> {
     kind: Kind,
     location: Location<'a>,
-    placement_location: Option<Location<'a>>,
+    directive_locations: HashMap<Keyword, Location<'a>>,
     name: Option<&'a str>,
     includes: Vec<Include<'a>>,
     segment: Segment<'a>,
@@ -138,8 +139,22 @@ impl<'a> Block<'a> {
         self.error_at(self.location, message)
     }
 
+    fn directive_error(&self, keyword: Keyword, message: impl fmt::Display) -> String {
+        let location = self
+            .directive_locations
+            .get(&keyword)
+            .unwrap_or(&self.location);
+        self.error_at(*location, message)
+    }
+
     fn placement_error(&self, message: impl fmt::Display) -> String {
-        self.error_at(self.placement_location.unwrap_or(self.location), message)
+        let keyword = match self.segment.placement {
+            Some(Placement::Address(_)) => Keyword::Address,
+            Some(Placement::Number(_)) => Keyword::Number,
+            Some(Placement::After(_)) => Keyword::After,
+            None => return self.error(message),
+        };
+        self.directive_error(keyword, message)
     }
 
     fn apply_directive(
@@ -152,6 +167,10 @@ impl<'a> Block<'a> {
         let Some(directive) = directive else {
             return Err(format!("unknown directive {keyword:?}"));
         };
+        // Layout checks run after parsing. Each include already keeps its own location.
+        if directive != Keyword::Include {
+            self.directive_locations.insert(directive, location);
+        }
         match directive {
             Keyword::Name => set_once(&mut self.name, spec_string(value)?, keyword),
             Keyword::Include => {
@@ -299,12 +318,6 @@ pub fn parse<'a>(source: &'a str, file: &'a str) -> Result<Spec<'a>, String> {
                 block
                     .apply_directive(location, parsed_keyword, keyword, value)
                     .map_err(|error| block.error_at(location, error))?;
-                if matches!(
-                    parsed_keyword,
-                    Some(Keyword::Address | Keyword::Number | Keyword::After)
-                ) {
-                    block.placement_location = Some(location);
-                }
             }
         } else {
             let kind = match (parsed_keyword, value) {
@@ -317,7 +330,7 @@ pub fn parse<'a>(source: &'a str, file: &'a str) -> Result<Spec<'a>, String> {
             current = Some(Block {
                 kind,
                 location,
-                placement_location: None,
+                directive_locations: HashMap::new(),
                 name: None,
                 includes: Vec::new(),
                 segment: Segment::default(),
