@@ -48,7 +48,14 @@ beginwave
 endwave
 ```
 
-Save it as `spec` beside `boot.o` to use it with the build command above.
+Save this file as `spec`. If your `boot` function is in `boot.c`, compile it in the same directory
+for the VR4300 using the 32-bit ABI. Use `-G 0` to disable small-data addressing because the generated
+startup code does not initialize the MIPS global pointer register (`$gp`).
+
+```sh
+mips64-elf-gcc -mabi=32 -march=vr4300 -G 0 -c boot.c -o boot.o
+n64rom build -r demo.n64 -e demo.out spec
+```
 
 MILD also accepts `flags BOOT` as shorthand for `flags BOOT OBJECT`.
 The `align` directive accepts powers of two starting at 4. A request for 4 or 8 bytes
