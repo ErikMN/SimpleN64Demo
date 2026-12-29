@@ -60,7 +60,7 @@ fn build_help_shows_real_options_and_legacy_defaults() {
     assert!(native.contains("fails by default"));
     assert!(legacy.contains("warns by default"));
     assert!(legacy.contains("default: rom)"));
-    assert!(legacy.contains("default: rom.out)"));
+    assert!(legacy.contains("default: <first wave>.out)"));
     assert_eq!(legacy, help("mild", &["-h"]));
     assert_eq!(legacy, help("mild.exe", &["--help"]));
     assert!(legacy.contains("-s9"));

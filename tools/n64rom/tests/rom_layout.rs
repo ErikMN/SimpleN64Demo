@@ -1068,6 +1068,55 @@ beginwave name "demo" include "boot" endwave
     assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), baseline);
 }
 
+#[cfg(unix)]
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
+fn mild_uses_the_first_wave_name_when_e_is_omitted() {
+    let dir = Fixture::new();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_n64rom"), dir.0.join("mild")).unwrap();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write("boot.s", ".text\n.globl boot\nboot:\n nop\n");
+    stdout(dir.run(
+        "mips64-elf-as",
+        &["-EB", "-march=vr4300", "-mabi=32", "-o", "boot.o", "boot.s"],
+    ));
+    dir.write("rom.out", "unrelated file");
+    let spec = r#"
+beginseg name boot flags BOOT OBJECT entry boot stack 0x80020000 include "boot.o" endseg
+beginwave name APP include boot endwave
+"#;
+    dir.write("spec", spec);
+    let args = ["-DAPP=simple", "-r", "game.n64", "spec"];
+    stdout(dir.run("./mild", &args));
+    let elf = fs::read(dir.0.join("simple.out")).unwrap();
+    assert!(elf.starts_with(b"\x7fELF"));
+    assert_eq!(fs::read(dir.0.join("rom.out")).unwrap(), b"unrelated file");
+
+    dir.write(
+        "spec",
+        format!("{spec}beginwave name second include boot endwave\n"),
+    );
+    stdout(dir.run("./mild", &args));
+    assert_eq!(
+        fs::read(dir.0.join("simple.out")).unwrap(),
+        fs::read(dir.0.join("simple")).unwrap()
+    );
+
+    dir.write("spec", spec);
+    stdout(dir.run("./mild", &["-DAPP=demo.out", "spec"]));
+    assert!(dir.0.join("demo.out.out").is_file());
+    dir.write("simple.out", "keep me");
+    assert!(!dir.run("./mild", &args).status.success());
+    assert!(
+        !dir.run("./mild", &["-DAPP=../escape", "spec"])
+            .status
+            .success()
+    );
+    stdout(dir.run("./mild", &["-DAPP=simple", "-e", "chosen.elf", "spec"]));
+    assert!(dir.0.join("chosen.elf").is_file());
+    assert_eq!(fs::read(dir.0.join("simple.out")).unwrap(), b"keep me");
+}
+
 #[test]
 fn rejects_directory_only_output_paths_without_replacing_files() {
     let dir = Fixture::new();

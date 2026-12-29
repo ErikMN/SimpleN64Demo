@@ -30,13 +30,26 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         cpp,
     } = parse_build_options(args, legacy)?;
 
-    let explicit_outputs = [rom_file.as_path(), elf_file.as_path()];
     let boot = boot_path()?;
-    output::protect_input(&spec_file, &explicit_outputs)?;
+    output::protect_input(&spec_file, &[&rom_file])?;
+    if let Some(path) = &elf_file {
+        output::protect_input(&spec_file, &[path])?;
+    }
 
     let source = crate::preprocess(cpp, spec_file.as_os_str())?;
     let label = spec_file.to_string_lossy();
     let spec = spec::parse(&source, &label)?;
+    let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
+    let Some(first) = waves.first() else {
+        return Err(format!("{label}: ROM build needs at least one wave"));
+    };
+    let elf_file = match elf_file {
+        Some(path) => path,
+        None => waves::default_elf_destination(first.name)?,
+    };
+    if rom_file == elf_file {
+        return Err("ROM and ELF paths must be different".into());
+    }
     let scratch = Scratch::create_in(Path::new("."))?;
     let root = std::env::var("ROOT").ok();
     let tools = LinkTools {
@@ -45,14 +58,13 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         startup: StartupPlacement::Compact,
         quiet: false,
     };
-    let waves = spec::linker::waves(&spec).collect::<Result<Vec<_>, _>>()?;
     let wave_elfs = if waves.len() > 1 {
         waves::elf_destinations(&waves, &elf_file, &rom_file)?
     } else {
         Vec::new()
     };
     // Include the per-wave ELF names so they cannot overwrite a build input either.
-    let all_outputs: Vec<_> = explicit_outputs
+    let all_outputs: Vec<_> = [rom_file.as_path(), elf_file.as_path()]
         .into_iter()
         .chain(wave_elfs.iter().map(PathBuf::as_path))
         .collect();
@@ -68,7 +80,6 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         output::protect_input(Path::new(&input?), &all_outputs)?;
     }
     match waves.as_slice() {
-        [] => Err(format!("{label}: ROM build needs at least one wave")),
         [wave] => {
             let linked = tools.link_single(wave, print_linker_map, &overlap)?;
             let ipl3 = read_limited(&boot, CODE_START - IPL3_START)?;
@@ -96,7 +107,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
 struct BuildOptions {
     spec_file: PathBuf,
     rom_file: PathBuf,
-    elf_file: PathBuf,
+    elf_file: Option<PathBuf>,
     minimum_rom_bytes: usize,
     print_linker_map: bool,
     overlap: elf::RamOverlap,
@@ -164,14 +175,11 @@ fn parse_build_options(args: &[OsString], legacy: bool) -> Result<BuildOptions, 
             .or_else(|| legacy.then(|| "rom".into()))
             .ok_or("build needs -r <rom>")?,
     )?;
-    let elf_file = output::destination(
-        &elf_file
-            .or_else(|| legacy.then(|| "rom.out".into()))
-            .ok_or("build needs -e <elf>")?,
-    )?;
-    if rom_file == elf_file {
-        return Err("ROM and ELF paths must be different".into());
-    }
+    let elf_file = match elf_file {
+        Some(path) => Some(output::destination(&path)?),
+        None if legacy => None,
+        None => return Err("build needs -e <elf>".into()),
+    };
     Ok(BuildOptions {
         spec_file,
         rom_file,
@@ -535,7 +543,7 @@ mod tests {
         let args = ["-E", "-w", "-rgame.n64", "-egame.out", "-s9", "spec"].map(OsString::from);
         let options = parse_build_options(&args, true).unwrap();
         assert_eq!(options.rom_file.file_name().unwrap(), "game.n64");
-        assert_eq!(options.elf_file.file_name().unwrap(), "game.out");
+        assert_eq!(options.elf_file.unwrap().file_name().unwrap(), "game.out");
         assert_eq!(options.minimum_rom_bytes, 1_179_648);
         assert!(matches!(options.overlap, elf::RamOverlap::Ignore));
     }

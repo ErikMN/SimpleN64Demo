@@ -69,6 +69,8 @@ The compiler and ABI overrides let the original SDK Makefile run with the Linux 
 They do not change the SDK files.
 
 The `mild` entry point accepts the common ROM build options, including `-m` for a linker map.
+Without `-e`, it appends `.out` to the first wave name and writes the ELF in the current directory.
+For example, a wave named `simple` produces `simple.out` even if the ROM has a different name.
 Like KMC MILD, it warns about overlapping RAM addresses without stopping the build.
 The native `n64rom build` command rejects overlaps by default.
 Pass `-o` to either command for intentional overlays that share RAM but are loaded at different times.

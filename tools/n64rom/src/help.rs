@@ -76,7 +76,7 @@ fn build(legacy: bool) {
             "mild",
             "[-r <rom>] [-e <elf>]",
             " (default: rom)",
-            " (default: rom.out)",
+            " (default: <first wave>.out)",
             "warns",
         )
     } else {

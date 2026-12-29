@@ -14,6 +14,7 @@ from build_demos import build_demo, checksum_6102, patch_sdk, strip_dos_eof, too
 
 FAKE_TOOL = """#!/bin/sh
 case "$1" in
+    inspect-spec) echo 'wave sample'; exit 0 ;;
     --help) exit 0 ;;
     -*) ;;
     *.n64) test -f "$1"; exit $? ;;
@@ -26,7 +27,7 @@ else
 fi
 cp "$N64ROM_TEST_FIXTURE" "$output.tmp" && mv "$output.tmp" "$output"
 if [ -z "$N64ROM_TEST_SKIP_ELF" ]; then
-    cp "$N64ROM_TEST_ELF" rom.out.tmp && mv rom.out.tmp rom.out
+    cp "$N64ROM_TEST_ELF" sample.out.tmp && mv sample.out.tmp sample.out
 fi
 """
 
@@ -80,7 +81,7 @@ class DemoReportTest(unittest.TestCase):
         )
         stale = bytes.fromhex("7f454c46010201") + \
             bytes(11) + bytes.fromhex("0008") + bytes(4)
-        (self.directory / "rom.out").write_bytes(stale + bytes.fromhex("80002000"))
+        (self.directory / "sample.out").write_bytes(stale + bytes.fromhex("80002000"))
         self.assertEqual(
             self.build(recipe),
             ("ROM FAIL", "demo.n64: ROM build left the pre-existing ELF unchanged"),
@@ -151,7 +152,7 @@ class DemoReportTest(unittest.TestCase):
         self.assertEqual(
             self.build(
                 "all:\n\tmild -r demo.n64 spec\n"
-                "\tprintf x | dd of=rom.out bs=1 seek=26 conv=notrunc\n"),
+                "\tprintf x | dd of=sample.out bs=1 seek=26 conv=notrunc\n"),
             ("ROM FAIL", "demo.n64: linked ELF startup address changed after build"),
         )
 

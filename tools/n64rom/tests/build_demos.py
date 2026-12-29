@@ -135,6 +135,18 @@ def sdk_libgcc(bin_dir, env):
     return None
 
 
+def default_elf(spec, cpp_options):
+    # A macro can supply the wave name. Inspect the spec with the same definitions as the build.
+    tool = Path(os.environ["N64ROM_TEST_BIN"]) / "n64rom"
+    result = subprocess.run(
+        [tool, "inspect-spec", spec, *cpp_options], capture_output=True, encoding="utf-8")
+    if result.returncode == 0:
+        for line in result.stdout.splitlines():
+            if line.startswith("wave "):
+                return line.removeprefix("wave ") + ".out"
+    return None
+
+
 def rom_output(name, args):
     if name == "n64rom":
         if not args or args[0] != "build":
@@ -144,7 +156,9 @@ def rom_output(name, args):
         return None, None, 0
 
     path = "rom" if name == "mild" else None
-    elf = "rom.out" if name == "mild" else None
+    elf = None
+    spec = None
+    cpp_options = []
     size = None
     options = iter(args)
     for option in options:
@@ -156,12 +170,20 @@ def rom_output(name, args):
                 elf = value
             elif option == "-s":
                 size = value
+            elif value is not None:
+                cpp_options.extend([option, value])
+        elif option.startswith(("-I", "-D", "-U")):
+            cpp_options.append(option)
         elif name == "mild" and option.startswith("-r"):
             path = option[2:]
         elif name == "mild" and option.startswith("-e"):
             elf = option[2:]
         elif name == "mild" and option.startswith("-s"):
             size = option[2:]
+        elif not option.startswith("-"):
+            spec = option
+    if name == "mild" and elf is None and spec:
+        elf = default_elf(spec, cpp_options)
     try:
         minimum = int(size or 0) * (128 * 1024)
     except ValueError:

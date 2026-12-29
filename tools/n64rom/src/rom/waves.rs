@@ -211,6 +211,22 @@ fn measure_rom_layout<'a>(
     Ok((plan, startup_overlaps))
 }
 
+fn wave_filename(name: &str) -> Result<&Path, String> {
+    let path = Path::new(name);
+    if path.file_name() != Some(path.as_os_str()) {
+        return Err(format!("wave {name:?}: use a filename, not a path"));
+    }
+    Ok(path)
+}
+
+pub(super) fn default_elf_destination(first_wave: &str) -> Result<PathBuf, String> {
+    wave_filename(first_wave)?;
+    // MILD appends the suffix even when the wave name already has an extension.
+    let path = output::destination(Path::new(&format!("{first_wave}.out")))?;
+    check_wave_output(&path)?;
+    Ok(path)
+}
+
 pub(super) fn elf_destinations(
     waves: &[Wave<'_>],
     elf: &Path,
@@ -221,10 +237,7 @@ pub(super) fn elf_destinations(
         .iter()
         .enumerate()
         .map(|(index, wave)| {
-            let name = Path::new(wave.name);
-            if name.file_name() != Some(name.as_os_str()) {
-                return Err(format!("wave {:?}: use a filename, not a path", wave.name));
-            }
+            let name = wave_filename(wave.name)?;
             let path = output::destination(&parent.join(name))?;
             if path == rom || index != 0 && path == elf {
                 return Err(format!(
