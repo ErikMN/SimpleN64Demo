@@ -37,18 +37,16 @@ CONTAINER_CMD := $(CONTAINER_RUNTIME) run --rm -i $(CONTAINER_TTY_ARG) \
 # Print help:
 .PHONY: help
 help:
-	@echo "Build in a container (Docker by default; set CONTAINER_RUNTIME=podman to use Podman):"
-	@echo "  Run 'make docker-build-image' once, then choose a demo below."
-	@echo "  docker-build-image         : Build or refresh the toolchain image"
-	@echo "  docker-build-libultra-demo : Build and run the libultra demo"
-	@echo "  docker-build-nusys-demo    : Build and run the NuSystem demo"
+	@echo "Build in a container:"
+	@echo "  docker-build-image         : Build or refresh the image used by the container demo targets"
+	@echo "  docker-build-libultra-demo : Build and run the libultra demo in a container"
+	@echo "  docker-build-nusys-demo    : Build and run the NuSystem demo in a container"
 	@echo "  docker-shell               : Open a shell in a new container"
 	@echo
-	@echo "Build on the Linux host:"
-	@echo "  Run 'make export-toolchain' once, then choose a demo below."
-	@echo "  export-toolchain           : Export the toolchain to n64chain/ for host builds"
-	@echo "  build-libultra-demo        : Build and run the libultra demo"
-	@echo "  build-nusys-demo           : Build and run the NuSystem demo"
+	@echo "Build the toolchain in a container and export it to the Linux host:"
+	@echo "  export-toolchain           : Use Docker or Podman to put the toolchain in n64chain/ for host builds"
+	@echo "  build-libultra-demo        : Build and run the libultra demo on host"
+	@echo "  build-nusys-demo           : Build and run the NuSystem demo on host"
 	@echo "  update-gopher64            : Update only Gopher64 in the host toolchain"
 	@echo
 	@echo "Other targets:"

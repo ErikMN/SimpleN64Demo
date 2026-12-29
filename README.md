@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ErikMN/SimpleN64Demo/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/ErikMN/SimpleN64Demo/actions/workflows/checks.yml)
 
-> **⚠️ IMPORTANT:** These demo applications are **not affiliated** with Nintendo. ⚠️</br>
+> **⚠️ IMPORTANT:** These demo applications are **not affiliated** with Nintendo. ⚠️\
 > **THEY ARE FOR EDUCATIONAL PURPOSES ONLY.**
 
 ## What is this?
@@ -10,8 +10,8 @@
 Set up a **Nintendo 64** development toolchain on modern Linux and build two playable demos,
 one with **libultra** and one with **NuSystem**.
 
-Both demos use **[`n64rom`](tools/n64rom/README.md)**, a modern ROM builder for existing Nintendo SDK spec files.</br>
-It provides `mild` and `makemask` commands for existing SDK Makefiles.</br>
+Both demos use **[`n64rom`](tools/n64rom/README.md)**, a modern ROM builder for existing Nintendo SDK spec files.\
+It provides `mild` and `makemask` commands for existing SDK Makefiles.\
 The [SDK demo example](tools/n64rom/README.md#try-an-sdk-makefile) shows how to select the Linux compiler and linker
 and pass the required compiler flags without editing the Makefile.
 
@@ -30,6 +30,36 @@ Both demos read the controller in port 1 and show button messages and model coor
 - **C-left / C-right:** set fast or normal speed.
 
 ## 🔨 Setup toolchain and SDK
+
+Choose one setup path:
+
+- **Build directly on Linux (recommended):** Run `make export-toolchain` to put the toolchain in `n64chain/`.\
+  Docker or Podman prepares the tools. You build the demos and run the emulator directly on Linux.
+- **Build inside a container:** Run `make docker-build-image` to create the image used by the container demo targets.\
+  The toolchain stays in the image rather than being exported to `n64chain/`.
+
+### Build directly on Linux with an exported toolchain
+
+From the repo root, run `make export-toolchain` with Docker or `make export-toolchain CONTAINER_RUNTIME=podman` with Podman.\
+Then pick a demo to build and run:
+
+- `make build-libultra-demo` for the libultra demo.
+- `make build-nusys-demo` for the NuSystem demo.
+
+If you already exported the toolchain before it included `n64rom`, run `make export-toolchain` once to add it.
+
+On x86-64 Linux, update Gopher64 in an existing host toolchain without rebuilding it:
+
+```bash
+make update-gopher64
+```
+
+To run Make directly, run these from the repo root in the same terminal:
+
+```bash
+source tools/init_n64_env.sh
+make -C SimpleN64Demo run
+```
 
 ### Build in a container
 
@@ -50,7 +80,7 @@ Then pick a demo to build and run:
 - `make docker-build-nusys-demo` builds `SimpleN64DemoNusys/SimpleN64DemoNusys.n64`.
 
 After editing a demo, rerun its target. Rebuild the image only if `oci/Dockerfile`
-or a file it copies has changed. You do not need `make export-toolchain`.
+or a file it copies has changed.
 
 If the emulator cannot open a window in the container, open the ROM in an emulator on the host.
 
@@ -59,35 +89,9 @@ The image installs Gopher64 separately, so a version bump can reuse the cached c
 
 To open a shell in a new container, run `make docker-shell`.
 
-### Build directly on Linux with an exported toolchain
-
-`make export-toolchain` uses Docker to prepare the toolchain and export it to `n64chain/`.
-To export with Podman, run `make export-toolchain CONTAINER_RUNTIME=podman`.
-
-From the repo root, run `make export-toolchain` once. Then pick a demo to build and run:
-
-- `make build-libultra-demo` for the libultra demo.
-- `make build-nusys-demo` for the NuSystem demo.
-
-If you already exported the toolchain before it included `n64rom`, run `make export-toolchain` once to add it.
-
-On x86-64 Linux, update Gopher64 in an existing host toolchain without rebuilding it:
-
-```bash
-make update-gopher64
-```
-
-You do not need `make docker-build-image` for host builds.
-To run Make directly, run these from the repo root in the same terminal:
-
-```bash
-source tools/init_n64_env.sh
-make -C SimpleN64Demo run
-```
-
 ### [OPTIONAL] Building toolchain natively on host
 
-The [cross-compiler script](tools/build-cross-compiler.sh) builds Binutils 2.34 and GCC 10.1 with the O32 runtime.
+The [cross-compiler script](tools/build-cross-compiler.sh) builds Binutils 2.34 and GCC 10.1 with the O32 runtime.\
 It uses your installed GNU Make. The target settings follow the [original n64chain build](https://github.com/tj90241/n64chain/blob/4271171/tools/build-posix64-toolchain.sh),
 but setup does not clone that repository or build its homebrew tools.
 
@@ -99,7 +103,7 @@ For Debian/Ubuntu/Fedora run:
 make deps
 ```
 
-For other Linux distributions you will have to install the dependencies manually. </br>
+For other Linux distributions you will have to install the dependencies manually.\
 Look in the package list for Debian or Fedora to get an idea of what is needed.
 
 Then directly run:
@@ -110,7 +114,7 @@ Direct setup also needs Rust 1.88 or later with Cargo, plus `curl` for the boot 
 ./tools/setup_n64_toolchain.sh
 ```
 
-This will take a while (the n64chain will take about 1GB of disk space when done). </br>
+This will take a while (the n64chain will take about 1GB of disk space when done).\
 After that just source the init script like so (this will be done automatically in VSCodes integrated terminal):
 
 ```bash
@@ -157,25 +161,32 @@ alias cen64mt="cen64 -multithread -noaudio $N64_TOOL_CHAIN/tools/bin"
 
 More emulators [here](https://n64.dev/#emulators).
 
-## Debugging with GDB
+## Debugging using VS Code and GDB
 
-The build writes a `.out` ELF beside the `.n64` ROM. GDB reads symbols and source lines from the ELF,
-not the ROM. Normal builds keep debug information. To keep it in an optimized build too:
+The included VS Code configuration lets you debug the libultra demo in CEN64.
+
+### Prerequisites
+
+- [Visual Studio Code](https://code.visualstudio.com/)
+- [C/C++ Extension Pack](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools-extension-pack)
+- `gdb-multiarch` (GNU Debugger with support for multiple architectures)
+
+Open the repository folder in VS Code. From a terminal at the repository root, run:
 
 ```bash
 source tools/init_n64_env.sh
-make -C SimpleN64Demo clean
-make -C SimpleN64Demo FINAL=YES DEBUG_SYMBOLS=YES
-gdb-multiarch SimpleN64Demo/SimpleN64Demo.out
+make -C SimpleN64Demo debug
 ```
 
-Clean before changing `FINAL` or `DEBUG_SYMBOLS` so Make recompiles the objects.
-Set `DEBUG_SYMBOLS=NO` to omit compiler debug information.
+This builds the demo and starts the CEN64 GDB server on port 8080.
+Set a breakpoint in the source, then press **F5** in VS Code to connect and run the demo.
+GDB pauses when execution reaches the breakpoint.
 
-For live debugging, load the ROM in [ares](https://github.com/ares-emulator/ares) with its GDB server enabled.
-Keep the server off untrusted networks. Set its port to 8080 to match the VS Code launch configuration,
-or use `target extended-remote localhost:8080` in GDB, then `break mainproc` and `continue`.
-The stock CEN64 build does not implement its advertised `-debug` option.
+Normal builds include source-level debug information in the `.out` file that VS Code uses.
+If you last built with `FINAL=YES`, run `make -C SimpleN64Demo clean` before rebuilding for debugging.
+
+⚠️ Keep CEN64's video window enabled and block access to port 8080 from other machines.
+CEN64 can listen on all network interfaces even though the debug command says `localhost`.
 
 ## ⭐ Useful links
 
