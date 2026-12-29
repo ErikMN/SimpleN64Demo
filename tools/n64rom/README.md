@@ -49,6 +49,10 @@ endwave
 
 Save it as `spec` beside `boot.o` to use it with the build command above.
 
+MILD also accepts `flags BOOT` as shorthand for `flags BOOT OBJECT`.
+The `align` directive accepts powers of two starting at 4. A request for 4 or 8 bytes
+keeps the normal 16-byte segment alignment. Fixed addresses must still meet that alignment.
+
 ## Try an SDK Makefile
 
 Use a separate directory for the compatibility names so you do not overwrite existing tools.

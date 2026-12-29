@@ -67,6 +67,11 @@ pub struct Wave<'a> {
     segments: Vec<&'a Block<'a>>,
 }
 
+fn layout_alignment(block: &Block<'_>) -> u32 {
+    // Keep the normal 16-byte alignment when a spec requests only 4 or 8 bytes.
+    block.segment.align.unwrap_or(16).max(16)
+}
+
 impl<'a> Wave<'a> {
     pub fn boot_segment_name(&self) -> &'a str {
         // Wave construction validates that BOOT exists and puts it first.
@@ -85,7 +90,7 @@ impl<'a> Wave<'a> {
     pub fn segments(&self) -> impl Iterator<Item = (&'a str, u32)> + '_ {
         self.segments
             .iter()
-            .map(|block| (block.name.unwrap(), block.segment.align.unwrap_or(16)))
+            .map(|block| (block.name.unwrap(), layout_alignment(block)))
     }
 
     pub fn input_paths(&self, root: Option<&str>) -> impl Iterator<Item = Result<String, String>> {
@@ -225,12 +230,14 @@ pub fn emit_wave(
             symbol(block.name.ok_or("segment has no name")?).map_err(|error| block.error(error))?;
         let flags = block.segment.flags.unwrap_or_default();
         let is_boot = index == 0;
-        let align = block.segment.align.unwrap_or(16);
-        if align < 16 || !align.is_power_of_two() {
+        if let Some(align) = block.segment.align
+            && (align < 4 || !align.is_power_of_two())
+        {
             return Err(block.error(format_args!(
-                "align must be a power of two of at least 16 bytes, got {align}"
+                "align must be a power of two of at least 4 bytes, got {align}"
             )));
         }
+        let align = layout_alignment(block);
         let global_offset = rom.and_then(|rom| rom.rom_offsets.get(name));
         if let Some(offset) = global_offset {
             writeln!(script, "  _rom = 0x{offset:08x};").unwrap();
@@ -264,13 +271,13 @@ pub fn emit_wave(
             write_size_limit(&mut script, name, "Rom", block.segment.maxsize);
             continue;
         }
-        if !flags.split_whitespace().any(|flag| flag == "OBJECT")
-            || flags
-                .split_whitespace()
-                .any(|flag| flag != "OBJECT" && !(is_boot && flag == "BOOT"))
+        // BOOT implies OBJECT in MILD specs.
+        if flags
+            .split_whitespace()
+            .any(|flag| flag != "OBJECT" && !(is_boot && flag == "BOOT"))
         {
             return Err(block.error(format_args!(
-                "unsupported flags {flags:?}; use OBJECT, RAW or BOOT OBJECT"
+                "unsupported flags {flags:?}; use OBJECT, RAW, BOOT or BOOT OBJECT"
             )));
         }
 

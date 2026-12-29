@@ -125,6 +125,43 @@ fn packs_raw_files_in_wave_order_without_allocating_ram() {
 
 #[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
+fn boot_shorthand_and_smaller_alignments_keep_the_normal_layout() {
+    let dir = Fixture::new();
+    dir.write("fixture.ipl3", [0; 4032]);
+    dir.write("boot.s", ".text\n.globl boot\nboot:\n nop\n");
+    dir.write("asset.bin", b"abc");
+    stdout(dir.run(
+        "mips64-elf-as",
+        &["-EB", "-march=vr4300", "-mabi=32", "-o", "boot.o", "boot.s"],
+    ));
+    let spec = r#"
+beginseg name code flags BOOT OBJECT align 16 entry boot stack 0x80020000 include boot.o endseg
+beginseg name one flags RAW align 16 include asset.bin endseg
+beginseg name two flags RAW align 16 include asset.bin endseg
+beginwave name first include code include one include two endwave
+"#;
+    let build = |source: &str| {
+        dir.write("spec", source);
+        stdout(dir.run(
+            env!("CARGO_BIN_EXE_n64rom"),
+            &["build", "-r", "demo.n64", "-e", "demo.elf", "spec"],
+        ));
+        fs::read(dir.0.join("demo.n64")).unwrap()
+    };
+    let expected = build(spec);
+    assert_eq!(&expected[0x1060..0x1063], b"abc");
+    let shorthand = spec.replace("BOOT OBJECT", "BOOT");
+    for alignment in ["align 4", "align 8"] {
+        let single = shorthand.replace("align 16", alignment);
+        assert_eq!(build(&single), expected);
+        let multiple =
+            format!("{single}beginwave name second include code include one include two endwave");
+        assert_eq!(build(&multiple), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires the MIPS cross-tools on PATH"]
 fn puts_a_distant_boot_segment_in_the_initial_rom_copy() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);
