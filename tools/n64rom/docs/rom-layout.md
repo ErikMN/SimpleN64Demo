@@ -33,18 +33,35 @@ Cross-wave references use the generated segment symbols.
 
 ## What lives in ROM and RAM
 
-- The 6102 boot code (IPL3) loads the generated startup code and the initialized part of the BOOT segment.
-  Startup begins at ROM offset `0x1000`. IPL3 jumps to the ELF entry point, `_start`.
-  Startup clears BOOT BSS, sets the stack pointer, and jumps to the program's `entry` symbol from the spec.
-  Startup loads at `0x80000400` unless the spec gives BOOT a fixed address.
-  For fixed BOOT, startup loads just before it so the initial copy does not waste space on a gap.
-  If linked sections actually overlap compact startup, the builder tries the default address.
-  Choose the fallback only if it fits BOOT and clears the conflict.
-  If neither address is clear, keep compact startup and apply the requested RAM overlap policy.
-  All waves use the same choice.
-  The ROM header uses the startup address from the linked ELF.
-  The initialized BOOT data has to fit in the initial 1 MiB copy.
-  The whole copy must fit in physical RAM without overwriting the boot parameters or the NMI buffer.
+### What happens when the N64 boots
+
+The linker sets the ELF entry point to `_start`, the first instruction of the generated startup code.
+At build time, `n64rom` copies that address into the ROM header at offset `0x08`.
+
+1. The 6102 boot code (IPL3) reads the startup address from the ROM header. It never reads the ELF.
+2. IPL3 copies 1 MiB from ROM offset `0x1000` into RAM at that address, then jumps to it.
+3. The generated startup code clears the BOOT segment's uninitialized data (BSS), sets the stack
+   pointer, and jumps to the program's `entry` symbol from the spec.
+
+### Where startup is placed
+
+By default, startup runs at `0x80000400`. If the spec gives BOOT a fixed RAM address,
+`n64rom` places the 64-byte startup routine immediately before BOOT. This is called compact startup.
+It avoids a gap between startup and BOOT in the initial copy.
+
+The copy must include all initialized BOOT code and data. It must fit in physical RAM
+without overwriting the boot parameters or the NMI buffer.
+
+### What happens if startup overlaps another segment
+
+If a linked section overlaps compact startup, `n64rom` checks whether moving startup to the
+default location would still let the initial copy reach BOOT. It tries that location only
+when there is room for startup before BOOT. For uncached BOOT addresses, the corresponding
+default location is `0xa0000400`.
+
+The builder moves startup only if every wave links with the final ROM offsets, the initialized
+BOOT data fits in the copy, and startup no longer overlaps another section. Otherwise, it keeps
+compact startup and applies the requested RAM overlap policy. All waves use the same startup address.
 
 ### How segments are ordered in ROM
 
