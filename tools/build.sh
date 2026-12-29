@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 #
-# Build and run one N64 demo on the host or in a container.
-# Run from the repository root with "libultra" or "nusys".
-# Without an argument, the script builds the libultra demo.
-#
-# Load the toolchain from /opt/n64chain in a container or from n64chain/ on the host.
-# Clean the selected demo first, then let its Makefile
-# build the ROM and launch the emulator with the "run" target.
+# Build one N64 demo on the host or in a container.
 #
 set -eu
 
@@ -33,4 +27,4 @@ source "$TOOLS_DIR/init_n64_env.sh"
 
 # Clean first so the demo uses the current build settings.
 make -C "$demo" clean
-make -j"$(nproc)" -C "$demo" run
+make -j"$(nproc)" -C "$demo" all

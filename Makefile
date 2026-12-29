@@ -19,34 +19,26 @@ CONTAINER_BUILD := $(CONTAINER_RUNTIME) buildx build --load
 CONTAINER_USER_ARGS := -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro
 endif
 
-# Share the X11 authorization file only when the desktop session has one.
-XAUTHORITY ?= $(HOME)/.Xauthority
-ifneq ($(shell test -f "$(XAUTHORITY)" && printf yes),)
-CONTAINER_XAUTH := -e XAUTHORITY=/tmp/n64-xauthority -v "$(XAUTHORITY):/tmp/n64-xauthority:ro"
-endif
-
+# Build directly into the mounted checkout so artifacts stay on the host.
 CONTAINER_CMD := $(CONTAINER_RUNTIME) run --rm -i $(CONTAINER_TTY_ARG) \
                  -w "$(CURDIR)" \
                  -u $(shell id -u):$(shell id -g) \
                  $(CONTAINER_USER_ARGS) \
-                 -v "$(CURDIR):$(CURDIR)$(CONTAINER_VOLUME_LABEL)" \
-                 --net=host \
-                 -e DISPLAY \
-                 $(CONTAINER_XAUTH)
+                 -v "$(CURDIR):$(CURDIR)$(CONTAINER_VOLUME_LABEL)"
 
 # Print help:
 .PHONY: help
 help:
 	@echo "Build in a container:"
 	@echo "  docker-build-image         : Build or refresh the image used by the container demo targets"
-	@echo "  docker-build-libultra-demo : Build and run the libultra demo in a container"
-	@echo "  docker-build-nusys-demo    : Build and run the NuSystem demo in a container"
+	@echo "  docker-build-libultra-demo : Build the libultra demo in a container"
+	@echo "  docker-build-nusys-demo    : Build the NuSystem demo in a container"
 	@echo "  docker-shell               : Open a shell in a new container"
 	@echo
 	@echo "Build the toolchain in a container and export it to the Linux host:"
 	@echo "  export-toolchain           : Use Docker or Podman to put the toolchain in n64chain/ for host builds"
-	@echo "  build-libultra-demo        : Build and run the libultra demo on host"
-	@echo "  build-nusys-demo           : Build and run the NuSystem demo on host"
+	@echo "  build-libultra-demo        : Build the libultra demo on the host"
+	@echo "  build-nusys-demo           : Build the NuSystem demo on the host"
 	@echo "  update-gopher64            : Update only Gopher64 in the host toolchain"
 	@echo
 	@echo "Other targets:"
@@ -79,7 +71,7 @@ update-gopher64:
 docker-build-image: check-container-runtime
 	@$(CONTAINER_BUILD) --target builder -f "$(CONTAINER_FILE)" -t "$(CONTAINER_IMAGE)" .
 
-# Build and run a demo in a container:
+# Build a demo in a container:
 .PHONY: docker-build-libultra-demo docker-build-nusys-demo
 docker-build-libultra-demo: check-container-runtime
 	@$(CONTAINER_CMD) "$(CONTAINER_IMAGE)" ./tools/build.sh libultra
@@ -97,7 +89,7 @@ docker-shell: check-container-runtime
 docker-list: check-container-runtime
 	@$(CONTAINER_RUNTIME) image list "$(CONTAINER_IMAGE)"
 
-# Build and run a demo on the host:
+# Build a demo on the host:
 .PHONY: build-libultra-demo build-nusys-demo
 build-libultra-demo:
 	@./tools/build.sh libultra

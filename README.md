@@ -34,14 +34,14 @@ Both demos read the controller in port 1 and show button messages and model coor
 Choose one setup path:
 
 - **Build directly on Linux (recommended):** Run `make export-toolchain` to put the toolchain in `n64chain/`.\
-  Docker or Podman prepares the tools. You build the demos and run the emulator directly on Linux.
+  Docker or Podman prepares the tools. You build the demos directly on Linux.
 - **Build inside a container:** Run `make docker-build-image` to create the image used by the container demo targets.\
   The toolchain stays in the image rather than being exported to `n64chain/`.
 
 ### Build directly on Linux with an exported toolchain
 
 From the repo root, run `make export-toolchain` with Docker or `make export-toolchain CONTAINER_RUNTIME=podman` with Podman.\
-Then pick a demo to build and run:
+Then pick a demo to build:
 
 - `make build-libultra-demo` for the libultra demo.
 - `make build-nusys-demo` for the NuSystem demo.
@@ -54,19 +54,12 @@ On x86-64 Linux, update Gopher64 in an existing host toolchain without rebuildin
 make update-gopher64
 ```
 
-To run Make directly, run these from the repo root in the same terminal:
-
-```bash
-source tools/init_n64_env.sh
-make -C SimpleN64Demo run
-```
-
 ### Build in a container
 
 Docker is the default. To use Podman, run Make without `sudo` and add
 `CONTAINER_RUNTIME=podman` to each container command. The target names stay the same.
 
-From the repo root, build the image before running a demo. If you switch runtimes,
+From the repo root, create the toolchain image first. If you switch runtimes,
 build it again with the runtime you switched to. Docker and Podman keep separate images.
 
 ```bash
@@ -74,18 +67,13 @@ make docker-build-image                            # Docker
 make docker-build-image CONTAINER_RUNTIME=podman   # Podman
 ```
 
-Then pick a demo to build and run:
+Then pick a demo to build:
 
 - `make docker-build-libultra-demo` builds `SimpleN64Demo/SimpleN64Demo.n64`.
 - `make docker-build-nusys-demo` builds `SimpleN64DemoNusys/SimpleN64DemoNusys.n64`.
 
 After editing a demo, rerun its target. Rebuild the image only if `oci/Dockerfile`
 or a file it copies has changed.
-
-If the emulator cannot open a window in the container, open the ROM in an emulator on the host.
-
-When the Gopher64 version changes, rerun `make docker-build-image`.
-The image installs Gopher64 separately, so a version bump can reuse the cached cross-compiler build.
 
 To open a shell in a new container, run `make docker-shell`.
 
