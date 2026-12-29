@@ -115,7 +115,11 @@ make --no-print-directory -C tools/n64rom emit-linker-script > /tmp/n64rom-demo.
 make --no-print-directory -C tools/n64rom emit-startup > /tmp/n64rom-startup.s
 ```
 
-`inspect-spec` lists each segment's objects, memory placement, and order in each wave.
+`inspect-spec` shows the segments and waves in source order after preprocessing.
+It lists the requested placement without checking the final layout. For example, a wave can list
+an asset before BOOT, but the linker still places BOOT first.
+Add `-m` to `n64rom build` to see the linker map with the final addresses and ROM offsets.
+
 The linker script tells GNU ld where data lives in RAM and where its bytes go in the ROM.
 For example, the plain demo's Z-buffer takes up RAM but has no bytes stored in the ROM.
 

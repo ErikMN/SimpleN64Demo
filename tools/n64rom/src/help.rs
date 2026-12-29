@@ -10,7 +10,7 @@ Usage: n64rom <command> [arguments]
 
 Commands:
   build               Build a ROM and a linked ELF for debugging
-  inspect-spec        List segments, memory placement, and wave order
+  inspect-spec        List segments and waves in source order
   emit-linker-script  Print a GNU ld script
   emit-raw            Print assembly that includes RAW assets
   emit-startup        Print MIPS startup assembly
@@ -48,7 +48,8 @@ pub fn command(name: &OsStr) -> Result<(), String> {
         ),
         Some("inspect-spec") => spec(
             "inspect-spec",
-            "List the objects, memory placement, and wave order in a spec.",
+            "Show the preprocessed spec in source order without checking the final layout.\n\
+             Use 'n64rom build -m' to print the linker map.",
             "",
         ),
         Some("emit-linker-script") => spec(
