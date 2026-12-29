@@ -31,7 +31,9 @@ segment symbols.
 
 ## What lives in ROM and RAM
 
-- The 6102 boot code is followed by our startup code at ROM offset `0x1000`.
+- The 6102 boot code (IPL3) loads the generated startup code and the initialized part of the BOOT segment.
+  Startup begins at ROM offset `0x1000`. IPL3 jumps to the ELF entry point, `_start`.
+  Startup clears BOOT BSS, sets the stack pointer, and jumps to the program's `entry` symbol from the spec.
   Startup loads at `0x80000400` unless the spec gives BOOT a fixed address.
   For fixed BOOT, startup loads just before it so the initial copy does not waste space on a gap.
   If linked sections actually overlap compact startup, the builder tries the default address.

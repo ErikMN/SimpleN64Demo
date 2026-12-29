@@ -304,8 +304,8 @@ pub fn emit_wave(
             }
             inputs.push(path);
         }
-        // IMPORTANT: The boot code is loaded with .startup. A fixed boot address must leave
-        // the same gap in ROM and RAM so the code lands where ld linked it.
+        // IMPORTANT: IPL3 copies startup and the initialized BOOT data into RAM together.
+        // The distance from the start of .startup to BOOT must be the same in ROM and RAM.
         if global_offset.is_none() {
             if is_boot
                 && (align != 16 || matches!(block.segment.placement, Some(Placement::Address(_))))
