@@ -78,8 +78,10 @@ pub(super) fn build(
     // must resolve to the same bytes, since only one copy will be on cartridge.
     for (wave, destination) in waves.iter().zip(destinations) {
         let linked = link_resolved_wave(&tools, wave, &segment_names, &plan, print_map, overlap)?;
+        // Read the symbols and ROM bytes before linking the next wave.
+        // Each link replaces the temporary demo.elf that nm and objcopy read.
         let symbols = read_linked_symbols(tools.directory)?;
-        let wave_payload = tools.payload(linked.has_raw)?;
+        let wave_payload = tools.payload_from_last_link(linked.has_raw)?;
         let startup = wave_payload
             .get(..startup_end)
             .ok_or("linked wave has no startup bytes")?;

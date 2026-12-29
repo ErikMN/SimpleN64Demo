@@ -85,7 +85,7 @@ pub fn build(args: &[OsString], legacy: bool) -> Result<(), String> {
         [wave] => {
             let linked = tools.link_single(wave, print_linker_map, &overlap)?;
             let ipl3 = read_limited(&boot, CODE_START - IPL3_START)?;
-            let payload = tools.payload(linked.has_raw)?;
+            let payload = tools.payload_from_last_link(linked.has_raw)?;
             let rom = image(
                 &ipl3,
                 &payload,
@@ -306,7 +306,7 @@ impl LinkTools<'_> {
         })
     }
 
-    fn payload(&self, has_raw: bool) -> Result<Vec<u8>, String> {
+    fn payload_from_last_link(&self, has_raw: bool) -> Result<Vec<u8>, String> {
         let payload = self.directory.join("payload.bin");
         let mut objcopy = Command::new("mips64-elf-objcopy");
         objcopy.args(["-O", "binary", "-j", ".startup", "-j", ".n64.*"]);
