@@ -1101,6 +1101,44 @@ fn rejects_directory_only_output_paths_without_replacing_files() {
 }
 
 #[test]
+fn build_rejects_empty_specs_and_bad_wave_references_without_writing_outputs() {
+    let dir = Fixture::new();
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    let boot = r#"beginseg name "boot" flags BOOT OBJECT entry boot stack 0x80020000 include "boot.o" endseg"#;
+    let bad_wave = format!(
+        "{boot}\nbeginwave name \"demo\"\ninclude \"boot\"\ninclude \"missing\"\nendwave\n"
+    );
+
+    // A successful preprocessor can still emit nothing. Removing a bad wave
+    // must not make an otherwise incomplete spec produce a ROM either.
+    for (source, cpp, diagnostic) in [
+        (SPEC, "true", "spec: spec has no segments or waves"),
+        (boot, "cpp", "spec: ROM build needs at least one wave"),
+        (
+            &bad_wave,
+            "cpp",
+            r#"spec:4: wave "demo": include refers to unknown segment "missing""#,
+        ),
+    ] {
+        dir.write("spec", source);
+        let output = Command::new(tool)
+            .current_dir(&dir.0)
+            .env("N64ROM_CPP", cpp)
+            .args(["build", "-r", "demo.n64", "-e", "demo.elf", "spec"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).trim(),
+            format!("n64rom: {diagnostic}")
+        );
+        assert!(!dir.0.join("demo.n64").exists());
+        assert!(!dir.0.join("demo.elf").exists());
+    }
+}
+
+#[test]
 fn build_options_require_a_value_before_the_next_flag() {
     let dir = Fixture::new();
     let tool = env!("CARGO_BIN_EXE_n64rom");
