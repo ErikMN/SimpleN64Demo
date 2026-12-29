@@ -61,13 +61,15 @@ fn emits_linker_script_in_wave_order() {
     assert!(script.contains("_BootBssStart = _codeSegmentBssStart;"));
     assert!(script.contains("_BootBssEnd = _codeSegmentBssEnd;"));
     assert!(script.contains("_BootStack = stack + 0x1000;"));
-    assert!(script.contains("_codeSegmentRomEnd <= _RomStart + 1048576"));
+    assert!(script.contains("_RomStart = _codeSegmentRomStart;"));
+    assert!(script.contains("_RomSize = _RomEnd;"));
+    assert!(script.contains("_codeSegmentRomEnd <= LOADADDR(.startup) + 1048576"));
     assert!(
         script.contains("_BootEntry >= _codeSegmentTextStart && _BootEntry < _codeSegmentTextEnd")
     );
     assert!(script.contains("(_BootEntry & 3) == 0"));
     assert!(script.contains("(_BootStack & 7) == 0"));
-    assert!(script.contains("_rom = _RomStart + (0x80002500 - ADDR(.startup));"));
+    assert!(script.contains("_rom = LOADADDR(.startup) + (0x80002500 - ADDR(.startup));"));
     assert!(script.contains("_rom += SIZEOF(.n64.data);"));
     assert!(script.contains(".n64.data.bss ADDR(.n64.data) + SIZEOF(.n64.data) (NOLOAD)"));
     assert!(!script.contains("_rom += SIZEOF(.n64.data.bss)"));

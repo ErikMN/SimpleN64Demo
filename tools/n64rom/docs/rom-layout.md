@@ -69,7 +69,15 @@ four-byte RAW asset can produce this layout. Each range stops just before the ad
 | BOOT BSS | `0x80000450..0x80000460` | None |
 | RAW asset | None | `0x1050..0x1054` |
 
-Here `_RomEnd` is `0x1054` even if the ROM writer pads the file to a larger cartridge size.
+The program can use these linker symbols to locate the stored data.
+
+| Symbol | Value in this example | Meaning |
+| --- | --- | --- |
+| `_RomStart` | `0x1040` | First byte of the BOOT segment, after startup |
+| `_RomEnd` | `0x1054` | First byte past the stored data |
+| `_RomSize` | `0x1054` | Size from the beginning of the file, including the header and startup |
+
+Cartridge padding does not change any of these values.
 
 ## Inspect the actual build
 

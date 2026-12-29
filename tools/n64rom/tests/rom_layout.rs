@@ -365,6 +365,10 @@ beginwave name "after.elf" include "boot" include "second" include "asset" endwa
     assert_eq!(before["_secondSegmentRomStart"], second);
     assert_eq!(before["_RomEnd"], after["_secondSegmentRomEnd"]);
     assert_eq!(after["_RomEnd"], before["_RomEnd"]);
+    for symbols in [&before, &after] {
+        assert_eq!(symbols["_RomStart"], symbols["_bootSegmentRomStart"]);
+        assert_eq!(symbols["_RomSize"], symbols["_RomEnd"]);
+    }
     assert_eq!(
         &rom[offset + 16..offset + 20],
         &after["_RomEnd"].to_be_bytes()
@@ -550,7 +554,10 @@ fn cross_wave_jump_and_stack_use_real_addresses_in_the_final_link() {
 fn rom_end_excludes_alignment_after_the_last_raw_asset() {
     let dir = Fixture::new();
     dir.write("fixture.ipl3", [0; 4032]);
-    dir.write("boot.s", ".text\n.globl boot\nboot:\n .word _RomEnd\n");
+    dir.write(
+        "boot.s",
+        ".text\n.globl boot\nboot:\n .word _RomStart, _bootSegmentRomStart, _RomEnd, _RomSize\n",
+    );
     dir.write("tail.bin", vec![0x5a; 0x100008]);
     let spec = concat!(
         "beginseg name boot flags BOOT OBJECT entry boot stack 0x80020000 include boot.o endseg\n",
@@ -577,6 +584,10 @@ fn rom_end_excludes_alignment_after_the_last_raw_asset() {
             usize::from_str_radix(end.split_whitespace().nth(2).unwrap(), 16).unwrap(),
             rom.len()
         );
+        // Check the addresses that code in the ROM will actually read.
+        let start = 0x1040_u32.to_be_bytes();
+        let size = (rom.len() as u32).to_be_bytes();
+        assert_eq!(rom[0x1040..0x1050], [start, start, size, size].concat());
         assert_eq!(rom.last(), Some(&0x5a));
         rom
     };

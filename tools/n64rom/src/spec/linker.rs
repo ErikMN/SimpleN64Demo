@@ -197,12 +197,11 @@ pub fn emit_wave(
         "ENTRY(_start)\n\nSECTIONS\n{{\n\
          {i}_BootEntry = {entry};\n{i}_BootStack = {stack};\n\
          {i}_BootBssStart = _{boot_name}SegmentBssStart;\n\
-         {i}_BootBssEnd = _{boot_name}SegmentBssEnd;\n\
-         {i}_RomStart = 0x{ROM_START:x};\n\n\
-         {i}.startup 0x{startup_address:08x} : AT(_RomStart)\n\
+         {i}_BootBssEnd = _{boot_name}SegmentBssEnd;\n\n\
+         {i}.startup 0x{startup_address:08x} : AT(0x{ROM_START:x})\n\
          {i}{{\n{i}{i}\"{startup}\"(.text .text.*)\n{i}}}\n\
          {i}ASSERT(_start == ADDR(.startup), \"_start must begin startup.o's text\")\n\
-         {i}_rom = ALIGN(_RomStart + SIZEOF(.startup), 16);\n",
+         {i}_rom = ALIGN(LOADADDR(.startup) + SIZEOF(.startup), 16);\n",
         i = "  ",
     );
 
@@ -300,7 +299,7 @@ pub fn emit_wave(
             {
                 writeln!(
                     script,
-                    "  _rom = _RomStart + ({address_expression} - ADDR(.startup));"
+                    "  _rom = LOADADDR(.startup) + ({address_expression} - ADDR(.startup));"
                 )
                 .unwrap();
             } else if !is_boot && align != 16 {
@@ -331,6 +330,8 @@ pub fn emit_wave(
         return Err(block.error("entry and stack are only supported on the BOOT segment"));
     }
     check_rom_sections(&mut script, segments, rom);
+    // MILD exposes the start of BOOT to the program. The initial copy begins earlier, at startup.
+    writeln!(script, "  _RomStart = _{boot_name}SegmentRomStart;").unwrap();
     // A final multi-wave link must see the end of the whole ROM, not just this wave.
     if let Some(end) = rom.and_then(|rom| rom.rom_end) {
         writeln!(script, "  _RomEnd = 0x{end:08x};").unwrap();
@@ -338,6 +339,7 @@ pub fn emit_wave(
         // _rom may already be aligned for another segment. Only stored bytes count.
         writeln!(script, "  _RomEnd = _n64romUsedEnd{};", segments.len()).unwrap();
     }
+    script.push_str("  _RomSize = _RomEnd;\n");
     // Old SDK objects can cause modern GDB to crash on the merged ECOFF table.
     // The mixed address-range index is invalid too. Keep DWARF source data and symbols.
     script.push_str("  /DISCARD/ : { *(.eh_frame .MIPS.abiflags .mdebug .debug_aranges) }\n}\n");
@@ -361,7 +363,7 @@ fn write_boot_assertions(
     // IPL3 copies the first MiB. BSS is not stored in that copy because startup clears it.
     writeln!(
         script,
-        "  ASSERT(_{boot_name}SegmentRomEnd <= _RomStart + {BOOT_LOAD_SIZE},\n    \"BOOT data exceeds the initial 1 MiB ROM load\")"
+        "  ASSERT(_{boot_name}SegmentRomEnd <= LOADADDR(.startup) + {BOOT_LOAD_SIZE},\n    \"BOOT data exceeds the initial 1 MiB ROM load\")"
     )
     .unwrap();
     let text_start = format!("_{boot_name}SegmentTextStart");
@@ -638,7 +640,7 @@ fn check_rom_sections(script: &mut String, segments: &[&Block<'_>], rom: Option<
         // A shared segment can appear out of ROM order in a wave's final link.
         names.sort_by_key(|name| rom.rom_offsets.get(name).copied());
     }
-    script.push_str("  _n64romUsedEnd0 = _RomStart + SIZEOF(.startup);\n");
+    script.push_str("  _n64romUsedEnd0 = LOADADDR(.startup) + SIZEOF(.startup);\n");
     for (index, name) in names.into_iter().enumerate() {
         let start = format!("_{name}SegmentRomStart");
         let end = format!("_{name}SegmentRomEnd");
@@ -646,7 +648,7 @@ fn check_rom_sections(script: &mut String, segments: &[&Block<'_>], rom: Option<
         let used_end = format!("_n64romUsedEnd{}", index + 1);
         writeln!(
             script,
-            "  ASSERT({start} >= _RomStart && {end} >= {start} && {end} <= 0x{:x}, \"{name} has an invalid ROM range\")\n\
+            "  ASSERT({start} >= LOADADDR(.startup) && {end} >= {start} && {end} <= 0x{:x}, \"{name} has an invalid ROM range\")\n\
              \x20 ASSERT({start} == {end} || {start} >= {previous}, \"{name} overlaps earlier ROM data\")\n\
              \x20 {used_end} = {start} == {end} ? {previous} : {end};",
             crate::rom::MAX_SIZE,
