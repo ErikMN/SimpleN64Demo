@@ -133,11 +133,32 @@ The normal ROM build assembles this automatically and removes its temporary file
 
 ## Work on the tool
 
+From the repo root, build and test the development binary:
+
 ```sh
 make -C tools/n64rom build
 make -C tools/n64rom test
-make -C tools/n64rom install
 ```
+
+By default, Cargo writes the binary to `tools/n64rom/target/debug/n64rom`.
+The demo Makefiles still use the installed copy in `n64chain/tools/bin`.
+After loading the exported toolchain, typing `n64rom` also runs that installed copy.
+
+To try the development binary without installing it, first build the plain demo so its object files
+are available. The tool normally looks for `boot.6102` beside its executable. Set `N64ROM_IPL3`
+to use the installed boot file for this build:
+
+```sh
+source ./tools/init_n64_env.sh
+make -C SimpleN64Demo
+(
+  cd SimpleN64Demo
+  N64ROM_IPL3="$N64_ROOT/tools/bin/boot.6102" \
+    ../tools/n64rom/target/debug/n64rom build -s 9 -r dev.n64 -e dev.out spec
+)
+```
+
+Run `make -C tools/n64rom install` to build the release binary and update the existing host export.
 
 Use `make -C tools/n64rom rustfmt` to format the Rust code, or `rustfmt-check` to check without editing.
 Run `make -C tools/n64rom clippy` to lint the code and tests.
@@ -148,8 +169,6 @@ Run the demo runner’s Python unit tests from the repo root:
 ```sh
 python3 -m unittest discover -s tools/n64rom/tests
 ```
-
-Use `install` after changing the tool to update an existing host export.
 
 To run the ROM layout tests, load the exported toolchain so the assembler can find its shared libraries.
 The tests use small fixtures instead of SDK demo files.
