@@ -110,9 +110,15 @@ The wave names become filenames beside the `-e` file.
 The `-e` file is a copy of the first wave's ELF. All waves must share the same BOOT segment.
 64DD and some legacy options are not supported.
 
-On an SDK copy adapted for Linux, `n64rom` and the original MILD and MAKEMASK built 84 ROM pairs.
-Each pair used the same compiled objects and boot code, and both ROMs passed checksum verification.
-The ROMs were not byte-for-byte identical.
+### Comparison with the original tools
+
+The comparison used `n64rom` at commit `e0cc604`, MILD 1.01 and MAKEMASK 2.02.
+The SDK copy had been adapted for Linux and included placeholder audio assets.
+Both builds used the same compiled objects for each of the 84 ROM pairs.
+The boot code matched in every pair, and all ROMs passed checksum verification.
+None of the pairs were byte-for-byte identical.
+
+### Hardware tests
 
 Both optimized project demos booted and responded to controls on a PAL N64 using a 64drive.
 A separate test build also played audio on that console.
