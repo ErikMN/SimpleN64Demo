@@ -1081,6 +1081,46 @@ beginwave name "demo" include "boot" endwave
 
 #[cfg(unix)]
 #[test]
+fn makemask_pads_before_checksumming_and_preserves_longer_roms() {
+    let dir = Fixture::new();
+    let tool = env!("CARGO_BIN_EXE_n64rom");
+    std::os::unix::fs::symlink(tool, dir.0.join("makemask.exe")).unwrap();
+    let boot = [0x55; 4032];
+    dir.write("fixture.ipl3", boot);
+    let mut rom = vec![0; 0x1000];
+    rom[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+    rom[0x40..].copy_from_slice(&boot);
+    dir.write("demo.n64", &rom);
+    let file = dir.0.join("demo.n64");
+    assert!(!dir.run(tool, &["fix-header", "demo.n64"]).status.success());
+    assert_eq!(fs::read(&file).unwrap(), rom);
+
+    // MAKEMASK 2.02 produced these words for a checksum region filled with 0xff.
+    rom[0x10..0x18].copy_from_slice(&0xf8c24ddc_c1544ddc_u64.to_be_bytes());
+    rom.resize(0x101008, 0xff);
+    stdout(dir.run("./makemask.exe", &["demo.n64"]));
+    assert_eq!(fs::read(&file).unwrap(), rom);
+
+    // The final eight bytes are outside the checksum region.
+    dir.write("demo.n64", &rom[..0x101000]);
+    stdout(dir.run(tool, &["fix-header", "demo.n64"]));
+    assert_eq!(fs::read(&file).unwrap(), rom[..0x101000]);
+    stdout(dir.run("./makemask.exe", &["demo.n64"]));
+    assert_eq!(fs::read(&file).unwrap(), rom);
+
+    rom.extend_from_slice(b"keep this tail");
+    dir.write("demo.n64", &rom);
+    stdout(dir.run("./makemask.exe", &["demo.n64"]));
+    assert_eq!(fs::read(&file).unwrap(), rom);
+
+    rom[0x40] ^= 1;
+    dir.write("demo.n64", &rom);
+    assert!(!dir.run("./makemask.exe", &["demo.n64"]).status.success());
+    assert_eq!(fs::read(&file).unwrap(), rom);
+}
+
+#[cfg(unix)]
+#[test]
 #[ignore = "requires the MIPS cross-tools on PATH"]
 fn mild_uses_the_first_wave_name_when_e_is_omitted() {
     let dir = Fixture::new();

@@ -124,10 +124,17 @@ fn spec(name: &str, description: &str, redirect: &str) {
 }
 
 fn fix_header(name: &str) {
+    let behavior = if name == "makemask" {
+        "Accepts the installed boot.6102 or replaces stock MILD 1.01 boot code with it.\n\
+         Pads short ROMs to 0x101008 bytes with 0xff before computing checksums."
+    } else {
+        "Requires at least 0x101000 bytes and boot code matching the installed boot.6102.\n\
+         Leaves the boot code and file size unchanged."
+    };
     println!(
         "Usage: {name} <rom>...\n\n\
-         Update the checksums in place, without replacing the boot code.\n\
-         Requires a big-endian ROM with boot code matching the installed boot.6102.\n\
+         Update the checksums in a big-endian ROM in place.\n\
+         {behavior}\n\
          ROMs built with n64rom already have these checksums.\n\n\
          Example: {name} demo.n64"
     );

@@ -15,6 +15,8 @@ use spec::linker::StartupPlacement;
 pub const CODE_START: usize = 0x1000;
 const IPL3_START: usize = 0x40;
 const CHECKSUM_END: usize = CODE_START + 0x100000;
+// MAKEMASK 2.02 pads short files to eight bytes past the checksum region.
+const MAKEMASK_MIN_SIZE: usize = CHECKSUM_END + 8;
 pub(crate) const MAX_SIZE: usize = 64 * 1024 * 1024;
 // MILD measures cartridge capacity in units of 2^20 bits.
 const BYTES_PER_MEGABIT: usize = 128 * 1024;
@@ -362,7 +364,7 @@ fn run_wave_link(
     ))
 }
 
-pub fn fix_headers(args: &[OsString]) -> Result<(), String> {
+pub fn fix_headers(args: &[OsString], legacy: bool) -> Result<(), String> {
     if args.is_empty()
         || args
             .iter()
@@ -371,23 +373,37 @@ pub fn fix_headers(args: &[OsString]) -> Result<(), String> {
         return Err("expected one or more ROM file paths".into());
     }
     let boot = read_limited(&boot_path()?, CODE_START - IPL3_START)?;
+    if boot.len() != CODE_START - IPL3_START {
+        return Err("boot.6102 must be exactly 4032 bytes".into());
+    }
+    let minimum = if legacy { CODE_START } else { CHECKSUM_END };
     for arg in args {
         let path = output::destination(Path::new(arg))?;
         let mut rom = read_limited(&path, MAX_SIZE)?;
-        if rom.len() < CHECKSUM_END || !rom.starts_with(&[0x80, 0x37, 0x12, 0x40]) {
+        if rom.len() < minimum || !rom.starts_with(&[0x80, 0x37, 0x12, 0x40]) {
             return Err(format!(
-                "{}: expected a big-endian N64 ROM of at least {CHECKSUM_END} bytes",
+                "{}: expected a big-endian N64 ROM of at least {minimum} bytes",
                 path.display()
             ));
         }
-        // Do not replace the boot code or guess the checksum for a different boot image.
-        if rom[IPL3_START..CODE_START] != boot {
-            return Err(format!(
-                "{}: ROM does not use the installed boot.6102",
-                path.display()
-            ));
+        let ipl3 = &mut rom[IPL3_START..CODE_START];
+        let replace_boot = ipl3 != boot;
+        if replace_boot {
+            if !legacy || !is_original_mild_boot(ipl3)? {
+                // Do not replace the boot code or guess the checksum for a different boot image.
+                return Err(format!(
+                    "{}: ROM does not use the installed boot.6102",
+                    path.display()
+                ));
+            }
+            ipl3.copy_from_slice(&boot);
         }
-        if update_checksum(&mut rom) {
+        let pad = legacy && rom.len() < MAKEMASK_MIN_SIZE;
+        if pad {
+            rom.resize(MAKEMASK_MIN_SIZE, 0xff);
+        }
+        let checksum_changed = update_checksum(&mut rom);
+        if replace_boot || pad || checksum_changed {
             let permissions = fs::metadata(&path)
                 .map_err(|e| format!("{}: {e}", path.display()))?
                 .permissions();
@@ -400,6 +416,30 @@ pub fn fix_headers(args: &[OsString]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn is_original_mild_boot(ipl3: &[u8]) -> Result<bool, String> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    // All 4032 bytes from a stock MILD 1.01 ROM, before running MAKEMASK.
+    const MILD_BOOT_SHA256: &str =
+        "0527b1fe88c2328e96fe4403d954ffb0c167c1e3e95eb8a84b5edde77186b78b";
+    let mut child = Command::new("sha256sum")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("could not run sha256sum: {error}"))?;
+    let written = child.stdin.take().unwrap().write_all(ipl3);
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("sha256sum: {error}"))?;
+    written.map_err(|error| format!("sha256sum: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("sha256sum failed ({})", output.status));
+    }
+    let line = String::from_utf8_lossy(&output.stdout);
+    Ok(line.split_whitespace().next() == Some(MILD_BOOT_SHA256))
 }
 
 fn assemble(source: &Path, object: &Path, contents: &str) -> Result<(), String> {
@@ -487,6 +527,8 @@ fn update_checksum(rom: &mut [u8]) -> bool {
 }
 
 // The 6102 checksum covers the first 1 MiB after the boot data, including any padding.
+// MAKEMASK 2.02 starts all six accumulators with the same 6102 seed.
+// When the input word equals the mix accumulator, it uses the rotated word.
 fn checksum_6102(payload: &[u8]) -> (u32, u32) {
     let seed = 0xf8ca_4ddc_u32;
     let (mut sum, mut carry, mut xor, mut rot, mut mix, mut total) =

@@ -34,7 +34,7 @@ fn main() -> ExitCode {
     }
     let result = match name {
         Some("mild") => rom::build(&args, true),
-        Some("makemask") => rom::fix_headers(&args),
+        Some("makemask") => rom::fix_headers(&args, true),
         _ => run(args),
     };
     match result {
@@ -56,7 +56,7 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
 
     match command.to_str() {
         Some("build") => return rom::build(options, false),
-        Some("fix-header") => return rom::fix_headers(options),
+        Some("fix-header") => return rom::fix_headers(options, false),
         Some("emit-startup") => {
             if !options.is_empty() {
                 return Err(

@@ -75,8 +75,13 @@ Like KMC MILD, it warns about overlapping RAM addresses without stopping the bui
 The native `n64rom build` command rejects overlaps by default.
 Pass `-o` to either command for intentional overlays that share RAM but are loaded at different times.
 
-The `makemask` entry point updates the checksums in an existing big-endian ROM that uses the installed `boot.6102`.
-It does not replace the boot code. New ROMs from `n64rom` already have these checksums.
+The `makemask` entry point accepts big-endian ROMs with the installed `boot.6102` or the original
+MILD 1.01 boot code. It uses `sha256sum` to identify the original boot code before replacing it with
+`boot.6102`. It pads short ROMs with `0xff` to at least `0x101008` bytes, then updates the checksums.
+Both steps match MAKEMASK 2.02. Unknown boot images are rejected.
+
+Use `n64rom fix-header` to update only the checksum words. It requires the installed boot code
+and a file of at least `0x101000` bytes. New ROMs from `n64rom` already have valid checksums.
 
 ## Compatibility
 

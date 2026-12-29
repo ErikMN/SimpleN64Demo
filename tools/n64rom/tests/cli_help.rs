@@ -78,6 +78,8 @@ fn checksum_help_describes_in_place_changes() {
         assert!(stdout.contains("boot.6102"));
     }
     assert!(!run("makemask", &[]).0);
+    assert!(help("makemask.exe", &["--help"]).contains("MILD 1.01"));
+    assert!(help("n64rom", &["fix-header", "--help"]).contains("file size unchanged"));
 }
 
 #[test]
