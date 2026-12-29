@@ -102,6 +102,19 @@ Both optimized project demos booted and responded to controls on a PAL N64 using
 A separate test build also played audio on that console.
 Clean rendering and multi-wave behavior still need to be checked on hardware.
 
+### What does MILD stand for?
+
+Nintendo's [sample Makefile](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Intro_to_the_N64.pdf#page=118)
+sets `MAKEROM = mild` and describes `mild` as the ROM image creation tool.
+The original PC SDK binary, `ultra/GCC/mipse/BIN/MILD.OUT`, contains this version banner:
+
+```text
+rom image link editor version 1.01 (gcc32) Copyright (c) 1997 Hudson/KMC
+```
+
+The SDK's `README.TXT` and `VERSION.TXT` in `ultra/GCC/mipse` explain how `mild` calls the
+linker (`ld`). Neither file explains whether MILD stands for anything.
+
 ## Inspect the build inputs
 
 Run these from the repo root. They need Rust 1.88 or later with Cargo, GNU Make, and the exported toolchain.
