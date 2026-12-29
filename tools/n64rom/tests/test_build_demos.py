@@ -1,6 +1,7 @@
 """Check how the SDK build runner reports results.
 
-Use small Makefiles and a stand-in ROM tool so these tests need neither the SDK nor the MIPS tools.
+Most tests use small Makefiles and a stand-in ROM tool. The inspection test
+uses the real n64rom with the host preprocessor. Neither needs the SDK.
 """
 
 from pathlib import Path
@@ -8,8 +9,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from build_demos import build_demo, checksum_6102, patch_sdk, strip_dos_eof, tools_for_build
+from build_demos import (
+    build_demo, cargo_build, checksum_6102, default_elf, patch_sdk, strip_dos_eof, tools_for_build,
+)
 
 
 FAKE_TOOL = """#!/bin/sh
@@ -30,6 +34,20 @@ if [ -z "$N64ROM_TEST_SKIP_ELF" ]; then
     cp "$N64ROM_TEST_ELF" sample.out.tmp && mv sample.out.tmp sample.out
 fi
 """
+
+
+@unittest.skipUnless(shutil.which("cargo") and shutil.which("cpp"), "Cargo and cpp are needed")
+class InspectSpecTest(unittest.TestCase):
+    def test_default_elf_uses_the_first_expanded_wave_name(self):
+        tool = cargo_build("cargo")
+        with tempfile.TemporaryDirectory() as temp:
+            spec = Path(temp) / "spec"
+            spec.write_text(
+                "beginseg name code flags BOOT include main.o endseg\n"
+                "beginwave name NAME include code endwave\n"
+                "beginwave name second include code endwave\n")
+            with patch.dict("os.environ", N64ROM_TEST_BIN=str(tool.parent), N64ROM_CPP="cpp"):
+                self.assertEqual(default_elf(spec, ["-DNAME=first"]), "first.out")
 
 
 @unittest.skipUnless(shutil.which("make"), "GNU Make is needed")

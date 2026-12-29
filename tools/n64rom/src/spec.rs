@@ -465,6 +465,8 @@ fn line_marker(line: &str) -> Option<Location<'_>> {
     })
 }
 
+// The demo runner reads the first "wave <name>" line from inspect-spec
+// to find the ELF when a Makefile calls mild without -e.
 impl fmt::Display for Spec<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (index, block) in self.blocks.iter().enumerate() {
