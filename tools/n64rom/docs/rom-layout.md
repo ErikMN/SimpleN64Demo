@@ -24,10 +24,12 @@ Its sizes and addresses describe a tentative layout, not a valid build.
 Check the BOOT range before using it to size the ROM. If the measured layout suggests moving startup,
 try the new location with the real wave symbols before committing to it.
 
-For multiple waves, the tool collects the measurements before assigning shared ROM offsets.
-It then links each wave separately so overlays can reuse symbol names. Shared segments must have the
-same RAM layout and ROM bytes in every wave that includes them. Cross-wave references use the generated
-segment symbols.
+For a multi-wave spec, `n64rom` measures each wave in spec order. As it measures a wave, it assigns
+ROM offsets to any segments it has not seen before. Later waves reuse those offsets.
+
+Once all offsets are known, `n64rom` links each wave separately so overlays can reuse symbol names.
+Shared segments must have the same RAM layout and ROM bytes in every wave that includes them.
+Cross-wave references use the generated segment symbols.
 
 ## What lives in ROM and RAM
 
@@ -43,11 +45,20 @@ segment symbols.
   The ROM header uses the startup address from the linked ELF.
   The initialized BOOT data has to fit in the initial 1 MiB copy.
   The whole copy must fit in physical RAM without overwriting the boot parameters or the NMI buffer.
-  BOOT is always stored first, even if a wave lists it later.
-  The other segments are stored in the order they first appear across the waves.
-  A segment used in more than one wave keeps the same ROM offset.
-- `_RomEnd` points just past the last byte stored by the linker, before cartridge padding.
-  Adding a wave that only uses existing segments does not move it.
+
+### How segments are ordered in ROM
+
+BOOT is the first segment after startup, even if a wave lists it later.
+The remaining segments appear in the order the waves first include them.
+The ROM stores each shared segment only once.
+
+`_RomEnd` points just past the last stored byte, before cartridge padding.
+Appending a wave that uses only previously placed segments leaves `_RomEnd` unchanged.
+Inserting a wave earlier can change the order of the segments and the padding between them,
+even if the wave introduces no new segments.
+
+### Segment addresses and sizes
+
 - A segment's RAM address is not generally its ROM offset. The plain demo uses
   `_staticSegmentRomStart` to copy data from the cartridge and `_codeSegmentEnd` to find room for it in RAM.
 - RAW segments contain bytes copied from files in the spec. They have ROM offsets, not RAM addresses.
