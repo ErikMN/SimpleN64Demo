@@ -1,8 +1,9 @@
 # n64rom
 
-`n64rom` turns compiled Nintendo 64 objects and a spec into a ROM and a linked ELF file.
-The spec tells the tool which objects to link and where to put them in memory.
-`n64rom` generates the startup code and linker script, runs the MIPS tools, and writes the ROM checksums.
+`n64rom` is a Linux replacement for the Nintendo 64 SDK's `mild.exe` and `makemask.exe` tools.
+A spec file tells it which compiled objects and assets to include and where to place them.
+`n64rom` generates the startup code and linker script, then runs the MIPS tools.
+It writes the ROM with its checksums and a separate ELF file for debugging.
 
 Run `n64rom --help` for the command list or `n64rom build --help` for build options.
 
@@ -54,6 +55,14 @@ The `align` directive accepts powers of two starting at 4. A request for 4 or 8 
 keeps the normal 16-byte segment alignment. Fixed addresses must still meet that alignment.
 
 ## Try an SDK Makefile
+
+All five names below run the same executable. The name used to invoke it selects the command-line interface.
+
+| Executable name | What it does |
+| --- | --- |
+| `n64rom` | Runs a subcommand such as `build` or `inspect-spec` |
+| `mild` or `mild.exe` | Builds a ROM and ELF using MILD options |
+| `makemask` or `makemask.exe` | Prepares an existing ROM and updates its checksums |
 
 Use a separate directory for the compatibility names so you do not overwrite existing tools.
 Load the toolchain first by running `source ./tools/init_n64_env.sh` from the repo root.
