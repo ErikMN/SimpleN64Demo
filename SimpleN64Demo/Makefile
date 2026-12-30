@@ -137,4 +137,4 @@ vars:
 .PHONY: clean
 clean:
 	@$(ECHO) "${RED}*** Clean build${NC}"
-	$(RM) $(APP) $(TARGETS) *.o *.out
+	$(RM) $(APP) $(TARGETS) $(CODEOBJECTS) $(OBJECTS)
