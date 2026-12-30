@@ -16,7 +16,10 @@ CONTAINER_USER_ARGS := --userns=keep-id
 CONTAINER_VOLUME_LABEL := :z
 else
 CONTAINER_BUILD := $(CONTAINER_RUNTIME) buildx build --load
+# Only Linux host account files belong in a Linux container.
+ifeq ($(OS),Linux)
 CONTAINER_USER_ARGS := -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro
+endif
 endif
 
 # Build directly into the mounted checkout so artifacts stay on the host.

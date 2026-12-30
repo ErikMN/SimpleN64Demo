@@ -11,7 +11,8 @@ RUN ./install.sh /out
 FROM scratch AS n64rom-export
 COPY --from=n64rom /out/ /n64chain/tools/bin/
 
-FROM docker.io/library/ubuntu:noble AS builder
+# Share the compiler and SDK between the container image and Linux host export.
+FROM docker.io/library/ubuntu:noble AS toolchain
 
 COPY pkg/debian_dependencies.txt /opt/
 
@@ -24,11 +25,10 @@ COPY tools/setup_n64_toolchain.sh tools/build-cross-compiler.sh /opt/tools/
 RUN chmod +x /opt/tools/setup_n64_toolchain.sh
 
 # Set up the cross-compiler and SDK. The Rust stage supplies n64rom.
-RUN /opt/tools/setup_n64_toolchain.sh --without-n64rom --without-gopher64
+RUN /opt/tools/setup_n64_toolchain.sh --without-n64rom --without-cen64 --without-gopher64
 
-# Keep emulator version bumps out of the expensive toolchain layer.
-COPY tools/install-gopher64.sh /opt/tools/
-RUN /opt/tools/install-gopher64.sh /opt/n64chain/tools/bin
+# Build-only container image.
+FROM toolchain AS builder
 
 # Copy the init script here so editing it does not rebuild the toolchain:
 COPY tools/init_n64_env.sh /opt/tools/
@@ -37,5 +37,15 @@ RUN chmod +x /opt/tools/init_n64_env.sh
 # Copy n64rom last so changes to it do not rebuild the cross-compiler.
 COPY --from=n64rom /out/ /opt/n64chain/tools/bin/
 
+# Install emulators only when exporting the Linux host toolchain.
+FROM toolchain AS host-toolchain
+RUN /opt/tools/setup_n64_toolchain.sh --without-n64rom --without-gopher64
+
+COPY tools/install-gopher64.sh /opt/tools/
+RUN /opt/tools/install-gopher64.sh /opt/n64chain/tools/bin
+
+# Copy n64rom last so changes to it do not rebuild the emulators.
+COPY --from=n64rom /out/ /opt/n64chain/tools/bin/
+
 FROM scratch
-COPY --from=builder /opt/n64chain /n64chain
+COPY --from=host-toolchain /opt/n64chain /n64chain

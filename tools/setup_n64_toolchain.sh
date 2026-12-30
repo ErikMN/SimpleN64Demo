@@ -7,10 +7,11 @@
 # are reused when you rerun the script after a failure.
 #
 # Usage:
-#   ./tools/setup_n64_toolchain.sh [--without-n64rom] [--without-gopher64]
+#   ./tools/setup_n64_toolchain.sh [--without-n64rom] [--without-cen64] [--without-gopher64]
 #
 #   --without-n64rom:    Skip n64rom when another Docker stage supplies it.
-#   --without-gopher64:  Skip Gopher64 when Docker installs it separately.
+#   --without-cen64:     Skip CEN64 and its boot data.
+#   --without-gopher64:  Skip Gopher64.
 #
 # NOTE: For normal use, prefer 'make export-toolchain' or
 # 'make docker-build-image'. Docker supplies the tools needed to build
@@ -36,10 +37,12 @@ FMT_RESET=$(printf '\033[0m')
 TOOLS_DIR="$(dirname "$(readlink -f "$0")")"
 
 INSTALL_N64ROM=1
+INSTALL_CEN64=1
 INSTALL_GOPHER64=1
 for option in "$@"; do
   case "$option" in
   --without-n64rom) INSTALL_N64ROM=0 ;;
+  --without-cen64) INSTALL_CEN64=0 ;;
   --without-gopher64) INSTALL_GOPHER64=0 ;;
   *)
     echo "Unknown option: $option" >&2
@@ -210,8 +213,10 @@ install_cen64_boot_data() (
 
 build_toolchain
 install_sdk
-install_cen64
-install_cen64_boot_data
+if [ "$INSTALL_CEN64" -eq 1 ]; then
+  install_cen64
+  install_cen64_boot_data
+fi
 if [ "$INSTALL_GOPHER64" -eq 1 ]; then
   "$TOOLS_DIR/install-gopher64.sh" "$N64_TOOL_CHAIN/tools/bin"
 fi

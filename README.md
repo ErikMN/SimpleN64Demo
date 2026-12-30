@@ -56,6 +56,7 @@ make update-gopher64
 
 ### Build in a container
 
+This workflow works on Linux and macOS. The image contains the tools to build ROMs, not emulators.
 Docker is the default. To use Podman, run Make without `sudo` and add
 `CONTAINER_RUNTIME=podman` to each container command. The target names stay the same.
 
