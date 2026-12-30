@@ -250,10 +250,7 @@ mainproc(void *arg)
     gSPSegment(glistp++, STATIC_SEGMENT, OS_K0_TO_PHYSICAL(staticSegment));
     gSPSegment(glistp++, CFB_SEGMENT, OS_K0_TO_PHYSICAL(cfb[draw_buffer]));
 
-    gSPDisplayList(glistp++, rdpinit_dl); // Initialize RDP state.
-    gSPDisplayList(glistp++, rspinit_dl); // Initialize RSP state.
-    gSPDisplayList(glistp++, clearzbuffer_dl);
-    gSPDisplayList(glistp++, clearcfb_dl); // Clear color framebuffer.
+    gSPDisplayList(glistp++, prepare_frame_dl);
 
     gSPPerspNormalize(glistp++, perspNorm);
     gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->projection), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);

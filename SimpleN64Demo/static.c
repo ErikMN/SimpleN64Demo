@@ -1,73 +1,61 @@
+// Graphics data for the rotating cube and square.
 #include <ultra64.h>
 #include "static.h"
 
-/*
- * Remember, viewport structures have 2 bits of fraction in them.
- */
-static Vp vp = {
-  SCREEN_WD * 2, SCREEN_HT * 2, G_MAXZ / 2, 0, /* scale */
-  SCREEN_WD * 2, SCREEN_HT * 2, G_MAXZ / 2, 0, /* translate */
+// Map normalized device coordinates to the 320 x 240 framebuffer.
+// The viewport stores screen coordinates in quarter-pixel units.
+static Vp frame_viewport = {
+  .vp = {
+    .vscale = { SCREEN_WD * 2, SCREEN_HT * 2, G_MAXZ / 2, 0 },
+    .vtrans = { SCREEN_WD * 2, SCREEN_HT * 2, G_MAXZ / 2, 0 },
+  },
 };
 
-/* initialize the RSP state: */
-Gfx rspinit_dl[] = {
-  gsSPViewport(&vp),
-  gsSPClearGeometryMode(G_SHADE | G_SHADING_SMOOTH | G_CULL_BOTH | G_FOG | G_LIGHTING | G_TEXTURE_GEN |
-                        G_TEXTURE_GEN_LINEAR | G_LOD),
+// Fill mode writes two 16-bit pixels per 32-bit word.
+#define FILL_PAIR(pixel) (((u32)(pixel) << 16) | (u32)(pixel))
+
+// Prepare one frame before drawing the model. The caller maps CFB_SEGMENT
+// to the back buffer, so the same display list works for either buffer.
+Gfx prepare_frame_dl[] = {
+  gsSPViewport(&frame_viewport),
+  gsSPLoadGeometryMode(G_SHADE | G_SHADING_SMOOTH),
   gsSPTexture(0, 0, 0, 0, G_OFF),
-  gsSPSetGeometryMode(G_SHADE | G_SHADING_SMOOTH),
-  gsSPEndDisplayList(),
-};
 
-/*
- * clear the z (depth) frame buffer
- */
-Gfx clearzbuffer_dl[] = {
-  gsDPSetDepthImage(OS_K0_TO_PHYSICAL(zbuffer)),
-  gsDPSetCycleType(G_CYC_FILL),
-  gsDPSetColorImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, OS_K0_TO_PHYSICAL(zbuffer)),
-  gsDPSetFillColor(GPACK_ZDZ(G_MAXFBZ, 0) << 16 | GPACK_ZDZ(G_MAXFBZ, 0)),
-  gsDPFillRectangle(0, 0, SCREEN_WD - 1, SCREEN_HT - 1),
-  gsSPEndDisplayList(),
-};
-
-/* initialize the RDP state: */
-Gfx rdpinit_dl[] = {
-  gsDPSetCycleType(G_CYC_1CYCLE),
+  gsDPPipeSync(),
   gsDPPipelineMode(G_PM_1PRIMITIVE),
   gsDPSetScissor(G_SC_NON_INTERLACE, 0, 0, SCREEN_WD, SCREEN_HT),
-  gsDPSetTextureLOD(G_TL_TILE),
-  gsDPSetTextureLUT(G_TT_NONE),
-  gsDPSetTextureDetail(G_TD_CLAMP),
+  gsDPSetCycleType(G_CYC_FILL),
+  gsDPSetRenderMode(G_RM_OPA_SURF, G_RM_OPA_SURF2),
+
+  // Treat the depth buffer as a color image while filling it with farthest depth.
+  gsDPSetDepthImage(OS_K0_TO_PHYSICAL(zbuffer)),
+  gsDPSetColorImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, OS_K0_TO_PHYSICAL(zbuffer)),
+  gsDPSetFillColor(FILL_PAIR(GPACK_ZDZ(G_MAXFBZ, 0))),
+  gsDPFillRectangle(0, 0, SCREEN_WD - 1, SCREEN_HT - 1),
+
+  // Finish all depth writes before changing the RDP's destination.
+  gsDPPipeSync(),
+  gsDPSetColorImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, rsp_cfb),
+  gsDPSetFillColor(FILL_PAIR(GPACK_RGBA5551(64, 64, 64, 1))),
+  gsDPFillRectangle(0, 0, SCREEN_WD - 1, SCREEN_HT - 1),
+
+  // Return to polygon rendering after the color buffer is cleared.
+  gsDPPipeSync(),
+  gsDPSetCycleType(G_CYC_1CYCLE),
+  gsDPSetCombineMode(G_CC_SHADE, G_CC_SHADE),
+  gsDPSetAlphaCompare(G_AC_NONE),
+  gsDPSetCombineKey(G_CK_NONE),
+  gsDPSetColorDither(G_CD_DISABLE),
   gsDPSetTexturePersp(G_TP_PERSP),
+  gsDPSetTextureLOD(G_TL_TILE),
+  gsDPSetTextureDetail(G_TD_CLAMP),
+  gsDPSetTextureLUT(G_TT_NONE),
   gsDPSetTextureFilter(G_TF_BILERP),
   gsDPSetTextureConvert(G_TC_FILT),
-  gsDPSetCombineMode(G_CC_SHADE, G_CC_SHADE),
-  gsDPSetCombineKey(G_CK_NONE),
-  gsDPSetAlphaCompare(G_AC_NONE),
-  gsDPSetRenderMode(G_RM_OPA_SURF, G_RM_OPA_SURF2),
-  gsDPSetColorDither(G_CD_DISABLE),
-  gsDPPipeSync(),
   gsSPEndDisplayList(),
 };
 
-// clear the color frame buffer:
-Gfx clearcfb_dl[] = {
-  gsDPSetCycleType(G_CYC_FILL),
-  gsDPSetColorImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, rsp_cfb),
-
-  gsDPSetFillColor(GPACK_RGBA5551(64, 64, 64, 1) << 16 | GPACK_RGBA5551(64, 64, 64, 1)),
-  gsDPFillRectangle(0, 0, SCREEN_WD - 1, SCREEN_HT - 1),
-  gsDPPipeSync(),
-
-  // background color:
-  gsDPSetFillColor(GPACK_RGBA5551(64, 64, 64, 1) << 16 | GPACK_RGBA5551(64, 64, 64, 1)), // grey
-
-  // gsDPFillRectangle(20, 20, SCREEN_WD-20, SCREEN_HT-20),
-  gsDPFillRectangle(0, 0, SCREEN_WD, SCREEN_HT),
-
-  gsSPEndDisplayList(),
-};
+#undef FILL_PAIR
 
 /******************************************************************************/
 

@@ -29,10 +29,7 @@ typedef struct {
 extern Dynamic dynamic;
 
 // Display lists stored in the static ROM segment.
-extern Gfx rspinit_dl[];
-extern Gfx rdpinit_dl[];
-extern Gfx clearcfb_dl[];
-extern Gfx clearzbuffer_dl[];
+extern Gfx prepare_frame_dl[];
 extern Gfx shade_cube_dl[];
 extern Gfx shadetri_simple_dl[];
 
