@@ -20,6 +20,7 @@ endif
 
 # Build directly into the mounted checkout so artifacts stay on the host.
 CONTAINER_CMD := $(CONTAINER_RUNTIME) run --rm -i $(CONTAINER_TTY_ARG) \
+                 -e FINAL -e DEBUG_SYMBOLS \
                  -w "$(CURDIR)" \
                  -u $(shell id -u):$(shell id -g) \
                  $(CONTAINER_USER_ARGS) \
@@ -81,7 +82,8 @@ docker-build-nusys-demo: check-container-runtime
 # Open a shell with a prompt that does not require a matching username in the container:
 .PHONY: docker-shell
 docker-shell: check-container-runtime
-	@$(CONTAINER_CMD) -e PS1='n64:\w\$$ ' "$(CONTAINER_IMAGE)" bash --norc
+	@$(CONTAINER_CMD) -e PS1='n64:\w\$$ ' "$(CONTAINER_IMAGE)" \
+		bash -c 'source tools/init_n64_env.sh && exec bash --norc'
 
 # List the toolchain image:
 .PHONY: docker-list
