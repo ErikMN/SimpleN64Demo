@@ -40,3 +40,6 @@ jobs:
 
       - name: Check shell scripts
         run: shellcheck -x tools/*.sh tools/n64rom/install.sh
+
+      - name: Test setup and demo cleanup
+        run: ./tools/test-setup.sh
