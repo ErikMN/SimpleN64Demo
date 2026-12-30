@@ -78,52 +78,64 @@ or a file it copies has changed.
 
 To open a shell in a new container, run `make docker-shell`.
 
-### [OPTIONAL] Building toolchain natively on host
+### Run a demo on Linux
 
-The [cross-compiler script](tools/build-cross-compiler.sh) builds Binutils 2.34 and GCC 10.1 with the O32 runtime.\
-It uses your installed GNU Make. The target settings follow the [original n64chain build](https://github.com/tj90241/n64chain/blob/4271171/tools/build-posix64-toolchain.sh),
-but setup does not clone that repository or build its homebrew tools.
-
-**⚠️ NOTE: This might not work on modern distros with new versions of GCC.**
-
-For Debian/Ubuntu/Fedora run:
+The Linux host setup includes [Gopher64](https://github.com/gopher64/gopher64)
+and [CEN64](https://github.com/n64dev/cen64). To start the libultra demo in Gopher64,
+run these commands in Bash or Zsh.
 
 ```bash
-make deps
+source tools/init_n64_env.sh
+make -C SimpleN64Demo run
 ```
 
-For other Linux distributions you will have to install the dependencies manually.\
-Look in the package list for Debian or Fedora to get an idea of what is needed.
+Run `make -C SimpleN64Demo run2` for CEN64. For the NuSystem demo, replace `SimpleN64Demo`
+with `SimpleN64DemoNusys` in either command.
+The top-level build commands load the environment for their own processes.
+Source the script in your terminal before calling tools or demo Makefiles directly.
 
-Then directly run:
+### Build options
 
-Direct setup also needs Rust 1.88 or later with Cargo, plus `curl` for the boot data download.
+The default build includes debug symbols. Add `FINAL=YES` to a top-level demo build command
+for optimization and release libraries. Add `DEBUG_SYMBOLS=YES` to keep symbols in an optimized build.
+
+To try an existing SDK project, follow the [onetri example](tools/n64rom/README.md#try-an-sdk-makefile).
+The [SDK test guide](tools/n64rom/README.md#test-sdk-compatibility) explains how to check more demos.
+
+### Build the toolchain natively
+
+This optional Linux setup uses your host compiler and GNU Make 4.3 or later.
+The [cross-compiler script](tools/build-cross-compiler.sh) builds Binutils 2.34 and GCC 10.1 with the O32 runtime.
+Its target settings follow the [original n64chain build][n64chain-build].
+
+[n64chain-build]: https://github.com/tj90241/n64chain/blob/4271171/tools/build-posix64-toolchain.sh
+
+On Debian, Ubuntu or Fedora, run `make deps` to install the build dependencies.
+For other distributions, see the [Debian](pkg/debian_dependencies.txt) and [Fedora](pkg/fedora_dependencies.txt)
+package lists. You also need Rust 1.88 or later with Cargo, plus `curl` for the boot data download.
 
 ```bash
 ./tools/setup_n64_toolchain.sh
+make build-libultra-demo
 ```
 
-This will take a while (the n64chain will take about 1GB of disk space when done).\
-After that just source the init script like so (this will be done automatically in VSCodes integrated terminal):
+If setup stops partway through, rerun the script. It reuses completed steps.
+You can then [run the demo](#run-a-demo-on-linux).
 
-```bash
-source tools/init_n64_env.sh
-```
+## Troubleshooting
 
-## Problems
-
-If the assembler cannot find `libopcodes-2.34.so`, load the toolchain environment before building.
-From the repo root, run:
-
-```bash
-source tools/init_n64_env.sh
-```
-
-Then run your build in the same terminal. Both host demo targets load this environment for you.
-If the error persists, check that `libopcodes-2.34.so` is present in `n64chain/`.
+- **Incomplete installation.** Export leaves existing files alone. Resume native setup if you started it,
+  or move `n64chain/` aside before trying a fresh export.
+- **Missing `libopcodes-2.34.so`.** Run `source tools/init_n64_env.sh` and retry in the same terminal.
+  If that fails, check that the library is present in `n64chain/`.
+- **Missing `libmpc.so.3`, `libmpfr.so.6` or `libgmp.so.10`.** On Ubuntu, install the runtime packages
+  `libmpc3`, `libmpfr6` and `libgmp10`, or build in a container.
+- **Binutils fails at `static_assert` on GCC 15.** Rerun the current native setup script.
+  It builds Binutils in GNU17 mode to avoid the [change to C23](https://gcc.gnu.org/gcc-15/porting_to.html).
 
 ## Upload a ROM to a 64drive
 
+The upload script uses GNU `stat` and `truncate`.
 Install [g64drive](https://github.com/rasky/g64drive) and connect the 64drive to the PC by USB.
 Switch the N64 off, then run this from the repository root with a ROM you have already built:
 
@@ -136,23 +148,10 @@ The script writes to cartridge RAM and reads back the ROM to check the transfer.
 It does not change saves or firmware.
 After it reports a match, leave USB connected and switch the N64 on to test the ROM.
 
-## Emulators
-
-[gopher64](https://github.com/gopher64/gopher64) is included when setting up the n64chain.
-
-[Cen64](https://github.com/n64dev/cen64) is also included when setting up the n64chain.
-
-A useful alias for running cen64 with multithread support:
-
-```bash
-alias cen64mt="cen64 -multithread -noaudio $N64_TOOL_CHAIN/tools/bin"
-```
-
-More emulators [here](https://n64.dev/#emulators).
-
 ## Debugging using VS Code and GDB
 
-The included VS Code configuration lets you debug the libultra demo in CEN64.
+The Linux VS Code tasks let you choose either demo to build or run with the host toolchain.
+The included debugger configuration targets the libultra demo in CEN64.
 
 ### Prerequisites
 
@@ -160,7 +159,8 @@ The included VS Code configuration lets you debug the libultra demo in CEN64.
 - [C/C++ Extension Pack](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools-extension-pack)
 - `gdb-multiarch` (GNU Debugger with support for multiple architectures)
 
-Open the repository folder in VS Code. From a terminal at the repository root, run:
+Open the repository folder in VS Code. From a terminal at the repository root, run the following commands.
+If you last built with `FINAL=YES`, run `make -C SimpleN64Demo clean` first.
 
 ```bash
 source tools/init_n64_env.sh
@@ -172,7 +172,6 @@ Set a breakpoint in the source, then press **F5** in VS Code to connect and run 
 GDB pauses when execution reaches the breakpoint.
 
 Normal builds include source-level debug information in the `.out` file that VS Code uses.
-If you last built with `FINAL=YES`, run `make -C SimpleN64Demo clean` before rebuilding for debugging.
 
 ⚠️ Keep CEN64's video window enabled and block access to port 8080 from other machines.
 CEN64 can listen on all network interfaces even though the debug command says `localhost`.
