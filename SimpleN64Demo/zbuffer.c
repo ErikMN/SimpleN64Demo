@@ -1,4 +1,5 @@
+// Depth storage shared by both color buffers.
 #include <ultra64.h>
 #include "static.h"
 
-unsigned short zbuffer[SCREEN_WD * SCREEN_HT];
+u16 zbuffer[SCREEN_WD * SCREEN_HT];

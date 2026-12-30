@@ -1,10 +1,6 @@
-/*
- * RSP view of the frame buffer.  It exists to create an RSP address for
- * the frame buffer, which is remapped on each frame to either of two
- * regions of physical memory that store that actual bits.
- */
-
+// Placeholder for the RSP's segmented color buffer address.
 #include <ultra64.h>
 #include "static.h"
 
+// Each frame, the display list maps this segment to the selected color buffer.
 u16 rsp_cfb[SCREEN_WD * SCREEN_HT];
