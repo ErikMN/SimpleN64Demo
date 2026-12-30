@@ -76,30 +76,6 @@ build_toolchain() {
   touch "$N64_TOOL_CHAIN/.cross_compiler_built"
 }
 
-# Check for the key SDK headers, libraries, and boot object used by both demos.
-# Report the first missing or empty file.
-check_sdk() {
-  local sdk="$1"
-  local file
-
-  for file in \
-    ultra/usr/include/ultra64.h \
-    ultra/usr/lib/libgultra_rom.a \
-    ultra/usr/lib/libgultra_d.a \
-    ultra/usr/lib/PR/rspboot.o \
-    ultra/GCC/mipse/lib/crtkmc.o \
-    ultra/GCC/mipse/lib/libkmc.a \
-    nintendo/n64kit/nusys/include/nusys.h \
-    nintendo/n64kit/nusys/lib/nusys.o \
-    nintendo/n64kit/nusys/lib/libnusys.a \
-    nintendo/n64kit/nusys/lib/libnusys_d.a; do
-    if [ ! -f "$sdk/$file" ] || [ ! -s "$sdk/$file" ]; then
-      echo "Missing or empty N64 SDK file: $sdk/$file" >&2
-      return 1
-    fi
-  done
-}
-
 # Reuse a complete SDK and leave an incomplete one alone.
 # For a fresh install, extract and normalize the archive in a temporary directory.
 install_sdk() (
@@ -107,8 +83,8 @@ install_sdk() (
   local archive="$N64_TOOL_CHAIN/n64sdk.7z"
   local work gcc_dir
   if [ -e "$sdk" ] || [ -L "$sdk" ]; then
-    if ! check_sdk "$sdk"; then
-      echo "Incomplete N64 SDK at '$sdk'. Move it aside and rerun setup." >&2
+    if ! "$TOOLS_DIR/check-toolchain.sh" "$N64_TOOL_CHAIN"; then
+      echo "If the SDK is incomplete, move '$sdk' aside and rerun setup." >&2
       return 1
     fi
     echo "${FMT_YELLOW}*** N64 SDK already installed${FMT_RESET}"
@@ -141,7 +117,7 @@ install_sdk() (
     mv "$gcc_dir/mipse/lib/CRTKMC.O" "$gcc_dir/mipse/lib/crtkmc.o"
     mv "$gcc_dir/mipse/lib/LIBKMC.A" "$gcc_dir/mipse/lib/libkmc.a"
   fi
-  check_sdk "$work/sdk"
+  "$TOOLS_DIR/check-toolchain.sh" "$N64_TOOL_CHAIN" "$work/sdk"
   mv -T -- "$work/sdk" "$sdk"
 )
 

@@ -26,18 +26,28 @@ if ! command -v "$CONTAINER_RUNTIME" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Refresh n64rom from this checkout without rebuilding the compiler or SDK.
-if [ -f "${OUT_DIR}/.toolchain_built" ]; then
-  echo "${FMT_YELLOW}*** Existing toolchain detected, refreshing n64rom${FMT_RESET}"
+if [[ -L "$OUT_DIR" || ( -e "$OUT_DIR" && ! -d "$OUT_DIR" ) ]]; then
+  echo "Cannot export to '$OUT_DIR'. Move the file or symbolic link aside first." >&2
+  exit 1
+fi
+
+# A failed native setup can leave a working compiler and a cached SDK archive.
+existing=
+if [ -d "$OUT_DIR" ]; then
+  existing=$(find "$OUT_DIR" -mindepth 1 -print -quit)
+fi
+if [ -n "$existing" ]; then
+  if [ ! -f "$OUT_DIR/.toolchain_built" ] || ! "$REPO_DIR/tools/check-toolchain.sh" "$OUT_DIR"; then
+    echo "No complete toolchain found at '$OUT_DIR'. Existing files were left untouched." >&2
+    echo "Resume native setup with ./tools/setup_n64_toolchain.sh or move '$OUT_DIR' aside before exporting." >&2
+    exit 1
+  fi
+
+  # Refresh n64rom from this checkout without rebuilding the compiler or SDK.
+  echo "${FMT_YELLOW}*** Existing toolchain detected, refreshing n64rom and boot.6102${FMT_RESET}"
   "$CONTAINER_RUNTIME" build -f "$CONTAINER_FILE" --target n64rom-export \
     --output type=local,dest="${REPO_DIR}" "${REPO_DIR}"
   exit 0
-fi
-
-# Remove previous export if it exists but is incomplete:
-if [ -d "${OUT_DIR}" ]; then
-  echo "${FMT_YELLOW}*** Removing incomplete n64chain directory${FMT_RESET}"
-  rm -rf "${OUT_DIR}"
 fi
 
 echo "${FMT_BLUE}*** Building and exporting toolchain${FMT_RESET}"
@@ -46,5 +56,6 @@ echo "${FMT_BLUE}*** Building and exporting toolchain${FMT_RESET}"
   --output type=local,dest="${REPO_DIR}" \
   "${REPO_DIR}"
 
+"$REPO_DIR/tools/check-toolchain.sh" "$OUT_DIR"
 echo "${FMT_GREEN}${FMT_BOLD}*** N64 toolchain exported successfully${FMT_RESET}"
 echo "${FMT_BLUE}Location: ${OUT_DIR}${FMT_RESET}"

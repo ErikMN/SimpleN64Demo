@@ -23,12 +23,13 @@ if [ "$init_script" = "$0" ] && [[ "${ZSH_EVAL_CONTEXT:-}" != *:file ]]; then
   exit 1
 fi
 
+init_dir="$(dirname "$(readlink -f "$init_script")")"
 if [ -d "/opt/n64chain" ]; then
   echo "${FMT_GREEN}*** Init N64 toolchain in a container${FMT_RESET}"
   N64_TOOL_CHAIN="/opt/n64chain"
 else
   echo "${FMT_BLUE}*** Init N64 toolchain on host${FMT_RESET}"
-  N64_TOOL_CHAIN="$(dirname "$(dirname "$(readlink -f "$init_script")")")/n64chain"
+  N64_TOOL_CHAIN="$(dirname "$init_dir")/n64chain"
 fi
 
 if [ ! -d "$N64_TOOL_CHAIN" ]; then
@@ -36,6 +37,8 @@ if [ ! -d "$N64_TOOL_CHAIN" ]; then
   echo "${FMT_BLUE}*** Run 'make export-toolchain' from the repository root first.${FMT_RESET}" >&2
   return 1
 fi
+
+"$init_dir/check-toolchain.sh" "$N64_TOOL_CHAIN" || return 1
 
 export N64_TOOLCHAIN=$N64_TOOL_CHAIN
 
