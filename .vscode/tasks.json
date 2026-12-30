@@ -2,14 +2,28 @@
   // See https://go.microsoft.com/fwlink/?LinkId=733558
   // for the documentation about the tasks.json format
   "version": "2.0.0",
+  "inputs": [
+    {
+      "id": "demo",
+      "type": "pickString",
+      "description": "Choose the demo to build or run",
+      "options": ["SimpleN64Demo", "SimpleN64DemoNusys"],
+      "default": "SimpleN64Demo"
+    }
+  ],
+  "options": {
+    "cwd": "${workspaceFolder}/${input:demo}",
+    "shell": {
+      "executable": "/bin/bash",
+      "args": ["-c"]
+    }
+  },
   "tasks": [
     {
       "label": "BUILD",
-      "detail": "Build the app",
+      "detail": "Build the selected demo",
       "type": "shell",
-      "command": [
-        "make"
-      ],
+      "command": "source ../tools/init_n64_env.sh && make all",
       "group": "build",
       "presentation": {
         "echo": true,
@@ -24,18 +38,16 @@
           "base": "$gcc",
           "fileLocation": [
             "relative",
-            "${workspaceFolder}"
+            "${workspaceFolder}/${input:demo}"
           ]
         }
       ]
     },
     {
       "label": "CLEAN",
-      "detail": "Clean the app",
+      "detail": "Clean the selected demo",
       "type": "shell",
-      "command": [
-        "make clean"
-      ],
+      "command": "make clean",
       "group": "build",
       "presentation": {
         "echo": true,
@@ -50,18 +62,16 @@
           "base": "$gcc",
           "fileLocation": [
             "relative",
-            "${workspaceFolder}"
+            "${workspaceFolder}/${input:demo}"
           ]
         }
       ]
     },
     {
       "label": "CLEAN+BUILD",
-      "detail": "Clean and build the app",
+      "detail": "Clean and build the selected demo",
       "type": "shell",
-      "command": [
-        "make clean && make"
-      ],
+      "command": "source ../tools/init_n64_env.sh && make clean && make all",
       "group": "build",
       "presentation": {
         "echo": true,
@@ -76,18 +86,16 @@
           "base": "$gcc",
           "fileLocation": [
             "relative",
-            "${workspaceFolder}"
+            "${workspaceFolder}/${input:demo}"
           ]
         }
       ]
     },
     {
       "label": "CLEAN+BUILD+RUN",
-      "detail": "Clean, build and run the app",
+      "detail": "Clean, build and run the selected demo",
       "type": "shell",
-      "command": [
-        "make clean && make run"
-      ],
+      "command": "source ../tools/init_n64_env.sh && make clean && make run",
       "group": "build",
       "presentation": {
         "echo": true,
@@ -102,18 +110,16 @@
           "base": "$gcc",
           "fileLocation": [
             "relative",
-            "${workspaceFolder}"
+            "${workspaceFolder}/${input:demo}"
           ]
         }
       ]
     },
     {
       "label": "RUN",
-      "detail": "Run the app",
+      "detail": "Run the selected demo",
       "type": "shell",
-      "command": [
-        "make run"
-      ],
+      "command": "source ../tools/init_n64_env.sh && make run",
       "group": "build",
       "presentation": {
         "echo": true,
@@ -128,7 +134,7 @@
           "base": "$gcc",
           "fileLocation": [
             "relative",
-            "${workspaceFolder}"
+            "${workspaceFolder}/${input:demo}"
           ]
         }
       ]
