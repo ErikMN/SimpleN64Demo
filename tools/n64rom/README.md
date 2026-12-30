@@ -220,7 +220,8 @@ cargo test --manifest-path tools/n64rom/Cargo.toml --test rom_layout -- --ignore
 
 ### Test SDK compatibility
 
-With Python 3.9 or later and an exported toolchain, run the full sweep from the repo root:
+The runner needs Python 3.9 or later, Rust 1.88 or later with Cargo, GNU Make and an exported toolchain.
+Run the full sweep from the repo root.
 
 ```sh
 make -C tools/n64rom test-demos
