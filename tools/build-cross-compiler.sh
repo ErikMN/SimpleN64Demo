@@ -49,7 +49,7 @@ unpack_source() (
 # Keep the previously tested VR4300 configuration. Binutils is needed before
 # GCC can assemble and link code for the N64.
 build_binutils() (
-  local build="$work/binutils-build"
+  local build="$work/binutils-build-gnu17"
   if [ -f "$work/binutils-installed" ] &&
     [ -x "$prefix/bin/$target-as" ] && [ -x "$prefix/bin/$target-ld" ]; then
     return
@@ -59,10 +59,13 @@ build_binutils() (
   mkdir -p "$build"
   cd "$build"
   if [ ! -f .configured ]; then
-    "$work/$binutils/configure" --prefix="$prefix" --target="$target" \
-      --with-arch=vr4300 --with-lib-path="$prefix/lib" \
-      --enable-64-bit-bfd --enable-plugins --enable-shared --disable-static \
-      --disable-gold --disable-multilib --disable-nls --disable-rpath --disable-werror
+    # Binutils 2.34 uses static_assert as a name. GCC 15 defaults to C23,
+    # where static_assert is a keyword.
+    CFLAGS="${CFLAGS:--g -O2} -std=gnu17" \
+      "$work/$binutils/configure" --prefix="$prefix" --target="$target" \
+        --with-arch=vr4300 --with-lib-path="$prefix/lib" \
+        --enable-64-bit-bfd --enable-plugins --enable-shared --disable-static \
+        --disable-gold --disable-multilib --disable-nls --disable-rpath --disable-werror
     touch .configured
   fi
   make -j"$jobs"
