@@ -36,12 +36,12 @@ ifeq ($(FINAL), YES)
 	OPTIMIZER = -O2
 	DEBUG_SYMBOLS ?= NO
 	LCDEFS = -DNDEBUG -D_FINALROM -DF3DEX_GBI_2
-	N64LIB = -lgultra_rom
+	N64LIB = -lnusys -lgultra_rom
 else
 	OPTIMIZER =
 	DEBUG_SYMBOLS ?= YES
 	LCDEFS = -DDEBUG -DF3DEX_GBI_2
-	N64LIB = -lgultra_rom
+	N64LIB = -lnusys_d -lgultra_d
 endif
 ifeq ($(DEBUG_SYMBOLS), YES)
 	OPTIMIZER += -g3
@@ -71,7 +71,7 @@ OBJECTS = $(CODESEGMENT) $(DATAOBJECTS)
 # Compiler and linker flags:
 LCINCS = -I. -I$(NUSYSINCDIR) -I$(INC)/PR
 LCOPTS = -G 0
-LDFLAGS = $(MKDEPOPT) -L$(LIB) -L$(NUSYSLIBDIR) -lnusys_d -lgultra_d -L$(GCCDIR)/mipse/lib -lkmc
+LDFLAGS = $(MKDEPOPT) -L$(LIB) -L$(NUSYSLIBDIR) $(N64LIB) -L$(GCCDIR)/mipse/lib -lkmc
 CFLAGS = $(LCDEFS) $(LCINCS) $(LCOPTS) $(GCCFLAG) $(OPTIMIZER)
 
 .PHONY: all

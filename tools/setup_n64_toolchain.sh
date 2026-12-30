@@ -91,6 +91,7 @@ check_sdk() {
     ultra/GCC/mipse/lib/libkmc.a \
     nintendo/n64kit/nusys/include/nusys.h \
     nintendo/n64kit/nusys/lib/nusys.o \
+    nintendo/n64kit/nusys/lib/libnusys.a \
     nintendo/n64kit/nusys/lib/libnusys_d.a; do
     if [ ! -f "$sdk/$file" ] || [ ! -s "$sdk/$file" ]; then
       echo "Missing or empty N64 SDK file: $sdk/$file" >&2
