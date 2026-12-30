@@ -39,7 +39,8 @@ COPY --from=n64rom /out/ /opt/n64chain/tools/bin/
 
 # Install emulators only when exporting the Linux host toolchain.
 FROM toolchain AS host-toolchain
-RUN /opt/tools/setup_n64_toolchain.sh --without-n64rom --without-gopher64
+COPY tools/install-cen64.sh /opt/tools/
+RUN /opt/tools/install-cen64.sh /opt/n64chain
 
 COPY tools/install-gopher64.sh /opt/tools/
 RUN /opt/tools/install-gopher64.sh /opt/n64chain/tools/bin
