@@ -16,10 +16,6 @@ CONTAINER_USER_ARGS := --userns=keep-id
 CONTAINER_VOLUME_LABEL := :z
 else
 CONTAINER_BUILD := $(CONTAINER_RUNTIME) buildx build --load
-# Only Linux host account files belong in a Linux container.
-ifeq ($(OS),Linux)
-CONTAINER_USER_ARGS := -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro
-endif
 endif
 
 # Build directly into the mounted checkout so artifacts stay on the host.
@@ -82,10 +78,10 @@ docker-build-libultra-demo: check-container-runtime
 docker-build-nusys-demo: check-container-runtime
 	@$(CONTAINER_CMD) "$(CONTAINER_IMAGE)" ./tools/build.sh nusys
 
-# Open a shell in a new container:
+# Open a shell with a prompt that does not require a matching username in the container:
 .PHONY: docker-shell
 docker-shell: check-container-runtime
-	@$(CONTAINER_CMD) "$(CONTAINER_IMAGE)"
+	@$(CONTAINER_CMD) -e PS1='n64:\w\$$ ' "$(CONTAINER_IMAGE)" bash --norc
 
 # List the toolchain image:
 .PHONY: docker-list
