@@ -9,7 +9,12 @@ YELLOW=\033[1;33m
 NC=\033[0m # No color
 ECHO := echo -e
 
-BINDIR = $(N64_TOOLCHAIN)/tools/bin
+# Escape spaces in paths used as Make prerequisites and shell arguments.
+empty :=
+space := $(empty) $(empty)
+escape_spaces = $(subst $(space),\ ,$(1))
+
+BINDIR = $(call escape_spaces,$(N64_TOOLCHAIN))/tools/bin
 
 # Compiler, linker and binary tools:
 CC = $(BINDIR)/mips64-elf-gcc
@@ -26,7 +31,7 @@ LPR = $(LIB)/PR
 INC = $(ROOT)/usr/include
 
 # GCC option flags:
-GCCFLAG = -c -I$(INC) -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D_LANGUAGE_C \
+GCCFLAG = -c -I"$(INC)" -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D_LANGUAGE_C \
 					-D_ULTRA64 -D__EXTENSIONS__ -mabi=32 -march=vr4300 -mtune=vr4300
 
 CFLAGS = $(LCDEFS) $(LCINCS) $(LCOPTS) $(GCCFLAG) $(OPTIMIZER)
@@ -66,7 +71,7 @@ OBJECTS = $(CODESEGMENT) $(DATAOBJECTS)
 
 LCINCS = -I.
 LCOPTS = -G 0
-LDFLAGS = $(MKDEPOPT) -L$(ROOT)/usr/lib $(N64LIB) -L$(GCCDIR)/mipse/lib -lkmc
+LDFLAGS = $(MKDEPOPT) -L"$(LIB)" $(N64LIB) -L"$(GCCDIR)/mipse/lib" -lkmc
 LDIRT = $(APP)
 
 .PHONY: all
