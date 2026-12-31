@@ -45,6 +45,7 @@ help:
 	@echo "  docker-list                : List the toolchain image"
 	@echo "  deps                       : [OPTIONAL] Install Linux host dependencies for Debian/Ubuntu/Fedora"
 	@echo "  manual                     : Open the online N64 manual"
+	@echo "  indent                     : Format both demos using clang-format 18 in a container"
 	@echo "  clean                      : Clean build artifacts"
 
 # Check that the selected container runtime is available:
@@ -123,6 +124,11 @@ ifeq ($(OS), Linux)
 else
 	@echo "https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/"
 endif
+
+# Format both demos with the same clang-format version on every host:
+.PHONY: indent
+indent: check-container-runtime
+	@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" ./tools/docker-clang-format.sh
 
 # Clean build artifacts:
 .PHONY: clean

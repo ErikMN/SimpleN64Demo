@@ -122,8 +122,8 @@ cppcheck:
 .PHONY: indent
 indent:
 	@$(ECHO) "${PURPLE}*** Formatting code${NC}"
-	@clang-format $(shell find . -name "*.[ch]") \
-		-style=file -i -fallback-style=none
+	@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" ../tools/docker-clang-format.sh \
+		$(addprefix SimpleN64DemoNusys/,$(wildcard *.c *.h))
 
 .PHONY: vars
 vars:
