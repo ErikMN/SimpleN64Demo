@@ -37,7 +37,7 @@ mainproc(void)
   nuGfxDisplayOn();
 
   /* Run loop */
-  // while (1);
+  /* while (1); */
 }
 
 /**

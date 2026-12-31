@@ -1,4 +1,4 @@
-// Depth storage shared by both color buffers.
+/* Depth storage shared by both color buffers. */
 #include <ultra64.h>
 #include "static.h"
 

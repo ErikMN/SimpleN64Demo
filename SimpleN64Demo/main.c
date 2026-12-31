@@ -1,4 +1,4 @@
-// Start the N64 services, load graphics data, and run the libultra demo.
+/* Start the N64 services, load graphics data, and run the libultra demo. */
 #include <stdbool.h>
 #include <ultra64.h>
 
@@ -6,11 +6,11 @@
 #include "controller.h"
 #include "hud.h"
 
-// The ROM builder defines these addresses from the segment layout in spec.
+/* The ROM builder defines these addresses from the segment layout in spec. */
 extern char _codeSegmentEnd[];
 extern char _staticSegmentRomStart[], _staticSegmentRomEnd[];
 
-// The ROM entry code uses bootStack before the OS starts scheduling threads.
+/* The ROM entry code uses bootStack before the OS starts scheduling threads. */
 u64 bootStack[STACKSIZE / sizeof(u64)];
 
 #define GAME_PRIORITY 10
@@ -23,15 +23,15 @@ static OSThread servicesThread, gameThread;
 static u64 servicesStack[STACKSIZE / sizeof(u64)];
 static u64 gameStack[STACKSIZE / sizeof(u64)];
 
-// The PI manager keeps this queue for cartridge requests.
+/* The PI manager keeps this queue for cartridge requests. */
 static OSMesgQueue piRequests;
 static OSMesg piRequestSlots[PI_QUEUE_CAPACITY];
 
-// One pending message is sufficient for each frame event.
+/* One pending message is sufficient for each frame event. */
 static OSMesgQueue frameComplete, videoRetrace;
 static OSMesg frameCompleteSlot, videoRetraceSlot;
 
-// The RSP reads these matrices and commands from RAM during a graphics task.
+/* The RSP reads these matrices and commands from RAM during a graphics task. */
 #define DISPLAY_LIST_CAPACITY 2048
 static struct {
   Mtx projection;
@@ -48,10 +48,10 @@ static float z = -300.0F;
 static float step = 1.0F;
 static bool drawSquare;
 
-// Select FIFO microcode instead of direct RSP-to-RDP (XBUS) output.
+/* Select FIFO microcode instead of direct RSP-to-RDP (XBUS) output. */
 static const bool useFifo = false;
 
-// Entry point selected by spec. No thread is running yet.
+/* Entry point selected by spec. No thread is running yet. */
 void
 boot(void)
 {
@@ -60,11 +60,11 @@ boot(void)
   osCreateThread(&servicesThread, 1, startServices, cartridge, servicesStack + STACKSIZE / sizeof(u64), GAME_PRIORITY);
   osStartThread(&servicesThread);
 
-  // The ROM startup code jumps here rather than calling a C function.
+  /* The ROM startup code jumps here rather than calling a C function. */
   for (;;) { }
 }
 
-// Start the video and cartridge managers before releasing the game thread.
+/* Start the video and cartridge managers before releasing the game thread. */
 static void
 startServices(void *cartridge)
 {
@@ -75,13 +75,15 @@ startServices(void *cartridge)
   osCreateThread(&gameThread, 3, mainproc, cartridge, gameStack + STACKSIZE / sizeof(u64), GAME_PRIORITY);
   osStartThread(&gameThread);
 
-  // Remain runnable at the lowest priority when all other threads are blocked.
+  /* Remain runnable at the lowest priority when all other threads are blocked. */
   osSetThreadPri(NULL, OS_PRIORITY_IDLE);
   for (;;) { }
 }
 
-// Copy the read-only display lists and vertices from ROM to RAM once.
-// The request and its queue remain on the stack until the PI reports completion.
+/*
+ * Copy the read-only display lists and vertices from ROM to RAM once.
+ * The request and its queue remain on the stack until the PI reports completion.
+ */
 static char *
 loadGraphicsData(OSPiHandle *cartridge)
 {
@@ -98,7 +100,7 @@ loadGraphicsData(OSPiHandle *cartridge)
     .size = size,
   };
 
-  // DMA bypasses the CPU cache, so discard any cached contents before the transfer.
+  /* DMA bypasses the CPU cache, so discard any cached contents before the transfer. */
   osInvalDCache(destination, size);
   if (osEPiStartDma(cartridge, &request, OS_READ) != 0) {
     osSyncPrintf("Could not load static graphics data.\n");
@@ -128,7 +130,7 @@ updateControls(const OSContPad *pad)
   static int noticeFrames;
   const char *newNotice = NULL;
   u16 buttons = pad->button;
-  // Start and C-down act once per press. The other actions repeat while held.
+  /* Start and C-down act once per press. The other actions repeat while held. */
   u16 pressed = buttons & ~lastButtons;
   lastButtons = buttons;
 
@@ -171,7 +173,7 @@ updateControls(const OSContPad *pad)
     step = 1.0F;
     newNotice = "SLOWER";
   }
-  // Keep one-shot messages visible long enough to read.
+  /* Keep one-shot messages visible long enough to read. */
   if (newNotice) {
     notice = newNotice;
     noticeFrames = 30;
@@ -183,12 +185,12 @@ updateControls(const OSContPad *pad)
   return notice;
 }
 
-// Build a display list and return its size in bytes for the RSP task.
+/* Build a display list and return its size in bytes for the RSP task. */
 static u32
 buildDisplayList(const char *staticSegment, u16 *framebuffer)
 {
   u16 perspNorm;
-  // A fixed field of view and clipping range define the camera projection.
+  /* A fixed field of view and clipping range define the camera projection. */
   guPerspective(&frame.projection, &perspNorm, 60.0F, (f32)SCREEN_WD / (f32)SCREEN_HT, 10.0F, 999.0F, 1.0F);
 
   guTranslate(&frame.translate, x, y, 0.0F);
@@ -199,8 +201,8 @@ buildDisplayList(const char *staticSegment, u16 *framebuffer)
 
   Gfx *commands = frame.displayList;
 
-  // Map the static graphics and back buffer for this frame.
-  gSPSegment(commands++, 0, 0); // Segment zero uses physical addresses.
+  /* Map the static graphics and back buffer for this frame. */
+  gSPSegment(commands++, 0, 0); /* Segment zero uses physical addresses. */
   gSPSegment(commands++, STATIC_SEGMENT, OS_K0_TO_PHYSICAL(staticSegment));
   gSPSegment(commands++, CFB_SEGMENT, OS_K0_TO_PHYSICAL(framebuffer));
 
@@ -221,7 +223,7 @@ buildDisplayList(const char *staticSegment, u16 *framebuffer)
   return (u32)((commands - frame.displayList) * sizeof(Gfx));
 }
 
-// Poll the controller, render one frame, and present it at vertical retrace.
+/* Poll the controller, render one frame, and present it at vertical retrace. */
 static void
 mainproc(void *cartridge)
 {
@@ -239,7 +241,7 @@ mainproc(void *cartridge)
 
   initController();
 
-  // The microcode and scratch buffers are the same for every frame.
+  /* The microcode and scratch buffers are the same for every frame. */
   OSTask task = {
     .t = {
       .type = M_GFXTASK,
@@ -253,7 +255,7 @@ mainproc(void *cartridge)
       .dram_stack = dram_stack,
       .dram_stack_size = SP_DRAM_STACK_SIZE8,
       .output_buff = rdp_output,
-      // FIFO microcode expects the end address of the output buffer.
+      /* FIFO microcode expects the end address of the output buffer. */
       .output_buff_size = rdp_output + RDP_OUTPUT_LEN,
       .data_ptr = (u64 *)frame.displayList,
     },
@@ -266,12 +268,12 @@ mainproc(void *cartridge)
 
     task.t.data_size = buildDisplayList(staticSegment, cfb[drawBuffer]);
 
-    // Make the CPU's matrix and display-list writes visible to the RSP.
+    /* Make the CPU's matrix and display-list writes visible to the RSP. */
     osWritebackDCache(&frame, sizeof(frame));
     osSpTaskStart(&task);
     (void)osRecvMesg(&frameComplete, NULL, OS_MESG_BLOCK);
 
-    // The RDP has finished before the CPU writes the HUD to the same buffer.
+    /* The RDP has finished before the CPU writes the HUD to the same buffer. */
     const HudState hud = {
       .x = x,
       .y = y,
@@ -286,7 +288,7 @@ mainproc(void *cartridge)
     drawHud(cfb[drawBuffer], &hud);
     osViSwapBuffer(cfb[drawBuffer]);
 
-    // Discard a pending retrace and wait for the next buffer swap.
+    /* Discard a pending retrace and wait for the next buffer swap. */
     (void)osRecvMesg(&videoRetrace, NULL, OS_MESG_NOBLOCK);
     (void)osRecvMesg(&videoRetrace, NULL, OS_MESG_BLOCK);
     drawBuffer ^= 1;

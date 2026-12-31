@@ -22,7 +22,7 @@ initController(void)
 OSContPad
 readController(void)
 {
-  // Keep the last complete sample if the SI transfer hasn't finished yet.
+  /* Keep the last complete sample if the SI transfer hasn't finished yet. */
   if (readPending && osRecvMesg(&controllerQueue, NULL, OS_MESG_NOBLOCK) == 0) {
     OSContPad pads[MAXCONTROLLERS];
     osContGetReadData(pads);

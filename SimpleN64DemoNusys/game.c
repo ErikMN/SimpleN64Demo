@@ -1,5 +1,5 @@
 /* Create DL/Display processing and game processing */
-// https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/n64man.htm
+/* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/n64man.htm */
 #include <assert.h>
 #include <stdbool.h>
 #include <nusys.h>
@@ -51,26 +51,27 @@ makeDL(void)
   /* Clear the frame and Z-buffer */
   gfxClearCfb();
 
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/gu_INDEX.htm
+  /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/gu_INDEX.htm */
 
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guPerspective.htm
-  guPerspective(&dynamicp->projection, // Pointer to the resulting 4x4 projection matrix
-                perspNorm,             // Pointer to the resulting numerical value
-                60.0F,                 // The angle of view in the vertical (y) direction (0 ~ 180 degrees)
-                (f32)SCREEN_WD /
-                    (f32)SCREEN_HT, // The aspect ratio (width/height) setting the view in the horizontal (x) direction
-                10.0F,              // Distance from viewpoint to near clipping plane
-                999.0F,             // Distance from viewpoint to far clipping plane
-                1.0F);              // Scale for matrix elements
+  /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guPerspective.htm */
+  guPerspective(&dynamicp->projection,           /* Pointer to the resulting 4x4 projection matrix */
+                perspNorm,                       /* Pointer to the resulting numerical value */
+                60.0F,                           /* The angle of view in the vertical (y) direction (0 ~ 180 degrees) */
+                (f32)SCREEN_WD / (f32)SCREEN_HT, /* Aspect ratio (width/height) setting the horizontal (x) view */
+                10.0F,                           /* Distance from viewpoint to near clipping plane */
+                999.0F,                          /* Distance from viewpoint to far clipping plane */
+                1.0F);                           /* Scale for matrix elements */
 
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guRotate.htm
+  /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guRotate.htm */
   guRotate(&dynamicp->rotate, theta, 0.0F, 0.0F, 1.0F);
 
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guTranslate.htm
+  /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guTranslate.htm */
   guTranslate(&dynamicp->translate, triPos_x, triPos_y, 0.0F);
 
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guPosition.htm
-  // (m, roll, pitch, yaw, scale, x-trans, y-trans, z-trans)
+  /*
+   * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guPosition.htm
+   * (m, roll, pitch, yaw, scale, x-trans, y-trans, z-trans)
+   */
   guPosition(&dynamicp->position, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, triPos_z);
   guPosition(&dynamicp->roll, roll, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
   guPosition(&dynamicp->pitch, 0.0F, pitch, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
@@ -159,7 +160,7 @@ updateGame(void)
   }
   nuDebConClear(0);
 
-  // http://ultra64.ca/files/documentation/online-manuals/functions_reference_manual_2.0i/nusys/nuDebConDisp.html
+  /* http://ultra64.ca/files/documentation/online-manuals/functions_reference_manual_2.0i/nusys/nuDebConDisp.html */
   nuDebConDisp(NU_SC_SWAPBUFFER);
 
   if (theta > 360.0) {
@@ -256,14 +257,14 @@ updateGame(void)
 }
 
 /* The vertex coordinate */
-// clang-format off
+/* clang-format off */
 static Vtx shade_vtx[] =  {
   { -64,  64, -5, 0, 0, 0, 0x00, 0xff, 0x00, 0xff },
   {  64,  64, -5, 0, 0, 0, 0xff, 0x00, 0x00, 0xff },
   {  64, -64, -5, 0, 0, 0, 0x00, 0x00, 0xff, 0xff },
   { -64, -64, -5, 0, 0, 0, 0xff, 0x00, 0x00, 0xff },
 };
-// clang-format on
+/* clang-format on */
 
 /* Draw a square */
 void
@@ -285,7 +286,7 @@ shadetri(Dynamic *dynamicp)
   gSPClearGeometryMode(glistp++, 0xFFFFFFFF);
   gSPSetGeometryMode(glistp++, G_SHADE | G_SHADING_SMOOTH);
 
-  // The triangle surface flags
+  /* The triangle surface flags */
   s32 f0 = 0;
   s32 f1 = 0;
 
@@ -314,28 +315,30 @@ const unsigned char alpha1 = 0xff;
  */
 
 /* The vertex coordinate */
-// x,y,z, flag, tc,tc, r,g,b, alpha
-// clang-format off
+/* x,y,z, flag, tc,tc, r,g,b, alpha */
+/* clang-format off */
 static Vtx shade_cube_vtx[] = {
-  // Front face:
-  { -x,  y, z1, f, tcx, tcy, 0x00, 0xff, 0x00, alpha1 }, // 0 A1 (-x,  y,  z1)
-  {  x,  y, z1, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, // 1 B1 ( x,  y,  z1)
-  {  x, -y, z1, f, tcx, tcy, 0x00, 0x00, 0xff, alpha1 }, // 2 C1 ( x, -y,  z1)
-  { -x, -y, z1, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, // 3 D1 (-x, -y,  z1)
-  // Back face:
-  { -x,  y, z2, f, tcx, tcy, 0x00, 0xff, 0x00, alpha1 }, // 4 A2 (-x,  y,  z2)
-  {  x,  y, z2, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, // 5 B2 ( x,  y,  z2)
-  {  x, -y, z2, f, tcx, tcy, 0x00, 0x00, 0xff, alpha1 }, // 6 C2 ( x, -y,  z2)
-  { -x, -y, z2, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, // 7 D2 (-x, -y,  z2)
+  /* Front face: */
+  { -x,  y, z1, f, tcx, tcy, 0x00, 0xff, 0x00, alpha1 }, /* 0 A1 (-x,  y,  z1) */
+  {  x,  y, z1, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 1 B1 ( x,  y,  z1) */
+  {  x, -y, z1, f, tcx, tcy, 0x00, 0x00, 0xff, alpha1 }, /* 2 C1 ( x, -y,  z1) */
+  { -x, -y, z1, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 3 D1 (-x, -y,  z1) */
+  /* Back face: */
+  { -x,  y, z2, f, tcx, tcy, 0x00, 0xff, 0x00, alpha1 }, /* 4 A2 (-x,  y,  z2) */
+  {  x,  y, z2, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 5 B2 ( x,  y,  z2) */
+  {  x, -y, z2, f, tcx, tcy, 0x00, 0x00, 0xff, alpha1 }, /* 6 C2 ( x, -y,  z2) */
+  { -x, -y, z2, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 7 D2 (-x, -y,  z2) */
 };
-// clang-format on
+/* clang-format on */
 
 /* Draw a cube */
 void
 shadecube(Dynamic *dynamicp)
 {
-  // Inserts matrix operations in the display list
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPMatrix.htm
+  /*
+   * Inserts matrix operations in the display list
+   * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPMatrix.htm
+   */
   gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->projection)), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
   gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->translate)), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
   gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->rotate)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
@@ -343,8 +346,10 @@ shadecube(Dynamic *dynamicp)
   gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->roll)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
   gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->pitch)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
 
-  // Loads into the RSP vertex buffer the vertices that will be used by the gSPXTriangle commands that generates
-  // polygons. https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPVertex.htm
+  /*
+   * Loads into the RSP vertex buffer the vertices that will be used by the gSPXTriangle commands that generates
+   * polygons. https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPVertex.htm
+   */
   gSPVertex(glistp++, shade_cube_vtx, ARRAY_SIZE(shade_cube_vtx), 0);
 
   gDPPipeSync(glistp++);
@@ -353,32 +358,36 @@ shadecube(Dynamic *dynamicp)
   /* Scaling of same dimension coordinates */
   gSPPerspNormalize(glistp++, &perspNorm);
 
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gdp/gDPSetRenderMode.htm
-  // (AA_: Antialiasing, RA_: Simple antialiasing (not as pretty as AA, but somewhat faster), ZB_: Z-buffering)
+  /*
+   * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gdp/gDPSetRenderMode.htm
+   * (AA_: Antialiasing, RA_: Simple antialiasing (not as pretty as AA, but somewhat faster), ZB_: Z-buffering)
+   */
   gDPSetRenderMode(glistp++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
   gSPClearGeometryMode(glistp++, 0xFFFFFFFF);
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPSetGeometryMode.htm
+  /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPSetGeometryMode.htm */
   gSPSetGeometryMode(glistp++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH);
 
-  // https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSP2Triangles.htm
-  // gfx *gdl, v00, v01, v02, flag0, v10, v11, v12, flag1
+  /*
+   * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSP2Triangles.htm
+   * gfx *gdl, v00, v01, v02, flag0, v10, v11, v12, flag1
+   */
 
-  // The triangle surface flags
+  /* The triangle surface flags */
   s32 f0 = 0;
   s32 f1 = 0;
 
-  // Front                A1, B1, C1 + A1, D1, C1
+  /* Front                A1, B1, C1 + A1, D1, C1 */
   gSP2Triangles(glistp++, 0, 1, 2, f0, 0, 3, 2, f1);
-  // Back                 A2, B2, C2 + A2, D2, C2
+  /* Back                 A2, B2, C2 + A2, D2, C2 */
   gSP2Triangles(glistp++, 4, 5, 6, f0, 4, 7, 6, f1);
 
-  // Side1 (left)         A1, A2, D2 + A1, D1, D2
+  /* Side1 (left)         A1, A2, D2 + A1, D1, D2 */
   gSP2Triangles(glistp++, 0, 4, 7, f0, 0, 3, 7, f1);
-  // Side2 (right)        B1, B2, C2 + B1, C1, C2
+  /* Side2 (right)        B1, B2, C2 + B1, C1, C2 */
   gSP2Triangles(glistp++, 1, 5, 6, f0, 1, 2, 6, f1);
 
-  // Top                  A2, B2, B1 + A2, A1, B1
+  /* Top                  A2, B2, B1 + A2, A1, B1 */
   gSP2Triangles(glistp++, 4, 5, 1, f0, 4, 0, 1, f1);
-  // Bottom               D2, C2, C1 + D2, D1, C1
+  /* Bottom               D2, C2, C1 + D2, D1, C1 */
   gSP2Triangles(glistp++, 7, 6, 2, f0, 7, 3, 2, f1);
 }

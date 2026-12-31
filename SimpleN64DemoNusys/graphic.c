@@ -34,7 +34,7 @@ Gfx setup_rdpstate[] = {
 Gfx setup_rspstate[] = {
   gsSPViewport(&vp),
   gsSPClearGeometryMode(0xFFFFFFFF),
-  // gsSPSetGeometryMode(G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH | G_CULL_BACK),
+  /* gsSPSetGeometryMode(G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH | G_CULL_BACK), */
   gsSPTexture(0, 0, 0, 0, G_OFF),
   gsSPEndDisplayList(),
 };
@@ -67,18 +67,18 @@ gfxClearCfb(void)
   gDPSetDepthImage(glistp++, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
   gDPSetCycleType(glistp++, G_CYC_FILL);
   gDPSetColorImage(glistp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
-  // Clearing the Z buffer with the maximum value:
+  /* Clearing the Z buffer with the maximum value: */
   gDPSetFillColor(glistp++, (GPACK_ZDZ(G_MAXFBZ, 0) << 16 | GPACK_ZDZ(G_MAXFBZ, 0)));
   gDPFillRectangle(glistp++, 0, 0, SCREEN_WD - 1, SCREEN_HT - 1);
   gDPPipeSync(glistp++);
 
   /* Clear the frame buffer  */
   gDPSetColorImage(glistp++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, osVirtualToPhysical(nuGfxCfb_ptr));
-  // Fill the color frame buffer with grey:
+  /* Fill the color frame buffer with grey: */
   gDPSetFillColor(glistp++, (GPACK_RGBA5551(64, 64, 64, 1) << 16 | GPACK_RGBA5551(64, 64, 64, 1)));
 
-  // Gfx *gdl, s32 ulx, s32 uly, s32 lrx, s32 lry
+  /* Gfx *gdl, s32 ulx, s32 uly, s32 lrx, s32 lry */
   gDPFillRectangle(glistp++, 0, 0, SCREEN_WD - 1, SCREEN_HT - 1);
-  // As a general rule, the gDPPipeSync command must be inserted after a series of primitives.
+  /* As a general rule, the gDPPipeSync command must be inserted after a series of primitives. */
   gDPPipeSync(glistp++);
 }
