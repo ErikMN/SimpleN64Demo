@@ -1,150 +1,170 @@
-# Print colors:
-RED=\033[0;31m
-LIGHT_RED=\033[1;31m
-GREEN=\033[0;32m
-BLUE=\033[0;34m
-PURPLE=\033[0;35m
-CYAN=\033[0;36m
-YELLOW=\033[1;33m
-NC=\033[0m # No color
-ECHO := echo -e
+# Nintendo 64 demo using NuSystem
 
-# Escape spaces in paths used as Make prerequisites and shell arguments.
+DEMO_DIR = SimpleN64DemoNusys
+APP = $(DEMO_DIR)
+
+# Spaces or wildcards in APP could make clean remove unrelated files.
+# A single quote would end the quoted name in the shell command below.
+ifneq ($(findstring ',$(APP)),)
+  $(error APP cannot contain single quotes)
+endif
+
+valid_app := $(shell case '$(APP)' in \
+  (''|-*) echo no ;; \
+  (*[!A-Za-z0-9_.-]*) echo no ;; \
+  (*) echo yes ;; \
+esac)
+ifneq ($(valid_app),yes)
+  $(error Use letters, digits, dots, underscores or hyphens in APP, with no leading hyphen)
+endif
+
+ROM := $(APP).n64
+ELF := $(APP).out
+
+# Make splits prerequisites at spaces even inside quotes.
 empty :=
 space := $(empty) $(empty)
 escape_spaces = $(subst $(space),\ ,$(1))
 
 BINDIR = $(call escape_spaces,$(N64_TOOLCHAIN))/tools/bin
-
-# Compiler, linker and binary tools:
 CC = $(BINDIR)/mips64-elf-gcc
 LD = $(BINDIR)/mips64-elf-ld
 N64ROM = $(BINDIR)/n64rom
+
+# The ROM contains IPL3. CEN64 loads the PIF boot ROM separately.
 IPL3 = $(BINDIR)/boot.6102
 PIFDATA = $(BINDIR)/pifdata.bin
 
-# Library path:
-LIB = $(ROOT)/usr/lib
-LPR = $(LIB)/PR
-NUSYSINCDIR  = $(call escape_spaces,$(N64KITDIR))/nusys/include
-NUSYSLIBDIR  = $(call escape_spaces,$(N64KITDIR))/nusys/lib
+NUSYS_INCLUDE = $(N64KITDIR)/nusys/include
+NUSYS_LIB = $(N64KITDIR)/nusys/lib
+NUSYS_HEADER = $(call escape_spaces,$(NUSYS_INCLUDE)/nusys.h)
+NUSYS_OBJECT = $(call escape_spaces,$(NUSYS_LIB)/nusys.o)
 
-# Include path:
-INC = $(ROOT)/usr/include
+#==============================================================================#
+# Compiler and linker settings
 
-# GCC option flags:
-GCCFLAG = -c -I"$(INC)" -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 -D_LANGUAGE_C \
-					-D_ULTRA64 -D__EXTENSIONS__ -mabi=32 -march=vr4300 -mtune=vr4300
+# Select F3DEX2 graphics commands and tell the SDK that int and long are 32 bits.
+N64_CPPFLAGS = -I. -I"$(ROOT)/usr/include" -DF3DEX_GBI_2 -D_LANGUAGE_C -D_ULTRA64 -D__EXTENSIONS__ \
+               -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32
+N64_CPPFLAGS += -I"$(NUSYS_INCLUDE)" -I"$(ROOT)/usr/include/PR"
 
-# FINAL = YES
-ifeq ($(FINAL), YES)
-	OPTIMIZER = -O2
-	DEBUG_SYMBOLS ?= NO
-	LCDEFS = -DNDEBUG -D_FINALROM -DF3DEX_GBI_2
-	N64LIB = -lnusys -lgultra_rom
+# Target the VR4300 with the SDK's 32-bit O32 ABI.
+# Use -G 0 to disable small-data addressing because startup never sets $gp.
+CFLAGS = -G 0 -mabi=32 -march=vr4300 -mtune=vr4300
+LDFLAGS = -L"$(ROOT)/usr/lib" -L"$(GCCDIR)/mipse/lib" -L"$(NUSYS_LIB)"
+
+FINAL ?= NO
+ifeq ($(FINAL),YES)
+  N64_CPPFLAGS += -DNDEBUG -D_FINALROM
+  CFLAGS += -O2
+  DEBUG_SYMBOLS ?= NO
+  LDLIBS = -lnusys -lgultra_rom -lkmc
 else
-	OPTIMIZER =
-	DEBUG_SYMBOLS ?= YES
-	LCDEFS = -DDEBUG -DF3DEX_GBI_2
-	N64LIB = -lnusys_d -lgultra_d
-endif
-ifeq ($(DEBUG_SYMBOLS), YES)
-	OPTIMIZER += -g3
+  N64_CPPFLAGS += -DDEBUG
+  DEBUG_SYMBOLS ?= YES
+  # The assert in game.c needs __assert from libgultra_d.
+  LDLIBS = -lnusys_d -lgultra_d -lkmc
 endif
 
-# The app name:
-NAME = SimpleN64DemoNusys
-APP = $(NAME).out
-TARGETS = $(NAME).n64
+ifeq ($(DEBUG_SYMBOLS),YES)
+  CFLAGS += -g3
+endif
 
-HFILES = $(wildcard *.h)
+# Keep the SDK settings even when the caller passes CPPFLAGS to Make.
+override CPPFLAGS += $(N64_CPPFLAGS)
 
-CODEFILES = main.c \
-						game.c \
-						graphic.c
+#==============================================================================#
+# ROM layout and build rules
 
-# Note: don't remove the nusys.o
-CODEOBJECTS = $(CODEFILES:.c=.o) $(NUSYSLIBDIR)/nusys.o
+# The SDK supplies nusys.o. Keep it out of CODE_OBJECTS so clean preserves it.
+CODE_SOURCES = main.c game.c graphic.c
+CODE_OBJECTS = $(CODE_SOURCES:.c=.o)
+HEADERS = $(wildcard *.h)
 
-DATAFILES =
-DATAOBJECTS = $(DATAFILES:.c=.o)
-
-CODESEGMENT = codesegment.o
-
-OBJECTS = $(CODESEGMENT) $(DATAOBJECTS)
-
-# Compiler and linker flags:
-LCINCS = -I. -I$(NUSYSINCDIR) -I"$(INC)/PR"
-LCOPTS = -G 0
-LDFLAGS = $(MKDEPOPT) -L"$(LIB)" -L$(NUSYSLIBDIR) $(N64LIB) -L"$(GCCDIR)/mipse/lib" -lkmc
-CFLAGS = $(LCDEFS) $(LCINCS) $(LCOPTS) $(GCCFLAG) $(OPTIMIZER)
+CODE_SEGMENT = codesegment.o
 
 .PHONY: all
-all: $(TARGETS)
+all: $(ROM) $(ELF)
 
-$(CODEFILES:.c=.o): $(HFILES) $(NUSYSINCDIR)/nusys.h
+# When the saved flags differ, .PHONY forces Make to rewrite .build-flags.
+# Its new timestamp tells Make to recompile all local sources.
+export BUILD_FLAGS := $(CC) $(CFLAGS) $(CPPFLAGS) $(LD) $(LDFLAGS) $(LDLIBS)
+ifneq ($(BUILD_FLAGS),$(file <.build-flags))
+.PHONY: .build-flags
+endif
 
-# Make the codesegment:
-$(CODESEGMENT): $(CODEOBJECTS)
-	@$(ECHO) "${CYAN}*** Linking codesegment from ${LIGHT_RED}$(CODEOBJECTS)${NC}"
-	$(LD) -o $(CODESEGMENT) -r $(CODEOBJECTS) $(LDFLAGS)
+.build-flags:
+	@printf '%s\n' "$$BUILD_FLAGS" > $@
 
-# Make the ROM file:
-$(TARGETS) $(APP) &: spec $(NUSYSINCDIR)/nusys.h $(OBJECTS) $(N64ROM) $(IPL3)
-	@$(ECHO) "${PURPLE}*** Making ROM${NC}"
-	$(N64ROM) build -s 9 -r $(TARGETS) -e $(APP) spec -I$(NUSYSINCDIR)
-	@$(ECHO) "\e[32m*** Done! Output: ${YELLOW}$(TARGETS)\e[0m"
+$(CODE_OBJECTS): $(HEADERS) $(NUSYS_HEADER) Makefile .build-flags
 
-# Run using CEN64:
-.PHONY: run2
-run2: $(TARGETS)
-	@cen64 -multithread -noaudio $(PIFDATA) $(TARGETS)
+# ld -r combines the demo, nusys.o and SDK code into a relocatable object.
+# n64rom places it at the BOOT address defined in nusys.h.
+$(CODE_SEGMENT): $(CODE_OBJECTS) $(NUSYS_OBJECT)
+	@printf '\033[36m%s\033[0m\n' "Linking $(CODE_SEGMENT)"
+	$(LD) -o $@ -r $(CODE_OBJECTS) $(NUSYS_OBJECT) $(LDFLAGS) $(LDLIBS)
 
-# Run using gopher64:
-.PHONY: run
-run: $(TARGETS)
-	@$(BINDIR)/gopher64 $(TARGETS)
+# &: tells Make that one n64rom call produces both the ROM and the debugger ELF.
+# -s 9 sets the minimum ROM size to 9 megabits.
+$(ROM) $(ELF) &: spec $(NUSYS_HEADER) $(CODE_SEGMENT) $(N64ROM) $(IPL3)
+	@printf '\033[36m%s\033[0m\n' "Building $(ROM)"
+	$(N64ROM) build -s 9 -r $(ROM) -e $(ELF) spec -I"$(NUSYS_INCLUDE)"
+	@printf '\033[32m%s\033[0m\n' "Built $(ROM)"
 
-# Debug using CEN64:
-.PHONY: debug
-debug: $(TARGETS) $(APP)
-	@cen64 -debug localhost:8080 $(PIFDATA) $(TARGETS)
+#==============================================================================#
+# Emulators and debugging
 
-.PHONY: cppcheck
+.PHONY: run run-cen64 debug
+run: $(ROM)
+	@$(BINDIR)/gopher64 $(ROM)
+
+run-cen64: $(ROM)
+	@cen64 -multithread -noaudio $(PIFDATA) $(ROM)
+
+debug: $(ROM) $(ELF)
+	@cen64 -debug localhost:8080 $(PIFDATA) $(ROM)
+
+#==============================================================================#
+# Maintenance and help
+
+.PHONY: cppcheck indent
 cppcheck:
-	@$(ECHO) "${PURPLE}*** Static code analysis${NC}"
-	@cppcheck $(shell find . -name "*.[ch]") \
-		--verbose --enable=all -DDEBUG=1 \
-		--suppress=missingIncludeSystem \
-		--suppress=unknownMacro \
-		--suppress=unusedFunction
+	@cppcheck $(CODE_SOURCES) $(HEADERS) \
+	  --verbose --enable=all -DDEBUG=1 \
+	  --suppress=missingIncludeSystem \
+	  --suppress=unknownMacro \
+	  --suppress=unusedFunction
 
-.PHONY: indent
+# The formatter runs from the repository root.
 indent:
-	@$(ECHO) "${PURPLE}*** Formatting code${NC}"
 	@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" ../tools/docker-clang-format.sh \
-		$(addprefix SimpleN64DemoNusys/,$(wildcard *.c *.h))
+	  $(addprefix $(DEMO_DIR)/,$(wildcard *.c *.h))
 
 .PHONY: vars
 vars:
-	@echo "${YELLOW}*** Debug info${NC}"
-	@echo "CC:" $(CC)
-	@echo "ROOT:" $(ROOT)
-	@echo "N64_TOOLCHAIN:" $(N64_TOOLCHAIN)
-	@echo "N64KITDIR:" $(N64KITDIR)
-	@echo "N64LIB:" $(N64LIB)
-	@echo "MKDEPOPT:" $(MKDEPOPT)
-	@echo "N64ROM:" $(N64ROM)
-	@echo "CFLAGS:" $(CFLAGS)
-	@echo "LDFLAGS:" $(LDFLAGS)
-	@echo "LCINCS: " $(LCINCS)
-	@echo "LCOPTS: " $(LCOPTS)
-	@echo "OBJECTS:" $(OBJECTS)
-	@echo "CODEOBJECTS:" $(CODEOBJECTS)
-	@echo "DATAOBJECTS:" $(DATAOBJECTS)
-	@echo "LCDEFS:" $(LCDEFS)
+	@printf '%s\n' 'CC: $(CC)' 'ROOT: $(ROOT)' 'N64_TOOLCHAIN: $(N64_TOOLCHAIN)' \
+	  'FINAL: $(FINAL)' 'DEBUG_SYMBOLS: $(DEBUG_SYMBOLS)' 'N64ROM: $(N64ROM)' \
+	  'CPPFLAGS: $(CPPFLAGS)' 'CFLAGS: $(CFLAGS)' \
+	  'LDFLAGS: $(LDFLAGS)' 'LDLIBS: $(LDLIBS)'
 
 .PHONY: clean
 clean:
-	@$(ECHO) "${RED}*** Clean build${NC}"
-	$(RM) $(APP) $(TARGETS) $(CODEFILES:.c=.o) $(OBJECTS)
+	$(RM) $(ROM) $(ELF) $(CODE_OBJECTS) $(CODE_SEGMENT) .build-flags
+
+.PHONY: help
+help:
+	@printf '%s\n' \
+	  'all        Build the demo ROM and ELF (default)' \
+	  'clean      Remove build artifacts' \
+	  'run        Build and run in Gopher64' \
+	  'run-cen64  Build and run in CEN64' \
+	  'debug      Build and start the CEN64 debugger' \
+	  'cppcheck   Run static code analysis' \
+	  'indent     Format the demo source files' \
+	  'vars       Show the active build settings' \
+	  '' \
+	  'make                              Build with debug symbols' \
+	  'make DEBUG_SYMBOLS=NO             Omit debug symbols' \
+	  'make FINAL=YES                    Optimize for release' \
+	  'make FINAL=YES DEBUG_SYMBOLS=YES  Optimize and keep debug symbols' \
+	  'make -B                           Force a full rebuild'

@@ -113,7 +113,7 @@ source tools/init_n64_env.sh
 make -C SimpleN64Demo run
 ```
 
-Run `make -C SimpleN64Demo run2` for CEN64. For the NuSystem demo, replace `SimpleN64Demo`
+Run `make -C SimpleN64Demo run-cen64` for CEN64. For the NuSystem demo, replace `SimpleN64Demo`
 with `SimpleN64DemoNusys` in either command.\
 The top-level build commands load the environment for their own processes.
 Source the script in your terminal before calling tools or demo Makefiles directly.
@@ -123,6 +123,9 @@ Source the script in your terminal before calling tools or demo Makefiles direct
 The default build includes debug symbols.\
 Add `FINAL=YES` to a top-level demo build command for optimization and release libraries.\
 Add `DEBUG_SYMBOLS=YES` to keep symbols in an optimized build.
+
+Inside either demo directory, Make rebuilds the objects when the flags change.
+Use `make run FINAL=YES` to run the optimized demo. Plain `make run` selects the default debug build.
 
 To try an existing SDK project, follow the [onetri example](tools/n64rom/README.md#try-an-sdk-makefile).
 The [SDK test guide](tools/n64rom/README.md#test-sdk-compatibility) explains how to check more demos.
@@ -186,8 +189,7 @@ The included debugger configuration targets the libultra demo in CEN64.
 - `gdb-multiarch` (GNU Debugger with support for multiple architectures)
 
 Open the repository folder in VS Code.\
-From a terminal at the repository root, run the following commands.\
-If you last built with `FINAL=YES`, run `make -C SimpleN64Demo clean` first.
+From a terminal at the repository root, run the following commands.
 
 ```bash
 source tools/init_n64_env.sh
