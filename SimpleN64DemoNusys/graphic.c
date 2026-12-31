@@ -1,19 +1,18 @@
-/* General routine for graphics */
+/* Set up the graphics state and clear both buffers before drawing a model. */
 #include <nusys.h>
 #include "graphic.h"
 
 /*
-  The viewport structure
-  The conversion from (-1,-1,-1)-(1,1,1).  The decimal part of 2-bit.
+ * Map normalized device coordinates to the 320 x 240 framebuffer.
+ * The viewport stores screen coordinates in quarter-pixel units.
  */
-static Vp vp = {
-  SCREEN_WD * 2, SCREEN_HT * 2, G_MAXZ / 2, 0, /* The scale factor  */
-  SCREEN_WD * 2, SCREEN_HT * 2, G_MAXZ / 2, 0, /* Move  */
+static Vp frameViewport = {
+  .vp = {
+    .vscale = { SCREEN_WD * 2, SCREEN_HT * 2, G_MAXZ / 2, 0 },
+    .vtrans = { SCREEN_WD * 2, SCREEN_HT * 2, G_MAXZ / 2, 0 },
+  },
 };
 
-/*
-  The initialization of RDP
-*/
 static Gfx setup_rdpstate[] = {
   gsDPSetRenderMode(G_RM_OPA_SURF, G_RM_OPA_SURF2),
   gsDPSetCombineMode(G_CC_SHADE, G_CC_SHADE),
@@ -22,61 +21,40 @@ static Gfx setup_rdpstate[] = {
   gsSPEndDisplayList(),
 };
 
-/*
-  The initialization of RSP
-*/
 static Gfx setup_rspstate[] = {
-  gsSPViewport(&vp),
+  gsSPViewport(&frameViewport),
   gsSPClearGeometryMode(0xFFFFFFFF),
-  /* gsSPSetGeometryMode(G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH | G_CULL_BACK), */
   gsSPTexture(0, 0, 0, 0, G_OFF),
   gsSPEndDisplayList(),
 };
 
-/**
- * The initialization of RSP/RDP
- */
+/* Fill mode writes two 16-bit pixels per 32-bit word. */
+#define FILL_PAIR(pixel) (((u32)(pixel) << 16) | (u32)(pixel))
+
 Gfx *
-gfxRCPInit(Gfx *commands)
+prepareFrame(Gfx *commands)
 {
-  /* Setting the RSP segment register  */
-  gSPSegment(commands++, 0, 0x0); /* For the CPU virtual address  */
-
-  /* Setting RSP  */
+  /* Segment zero maps display list addresses directly to physical memory. */
+  gSPSegment(commands++, 0, 0);
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(setup_rspstate));
-
-  /* Setting RDP  */
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(setup_rdpstate));
 
-  return commands;
-}
-
-/**
- * Address setting and clearing the frame buffer/Z-buffer
- * Using nuGfxZBuffer (the address of the Z-buffer) and nuGfxCfb_ptr
- * (the address of the frame buffer) which are global variables of NuSYSTEM.
- */
-Gfx *
-gfxClearCfb(Gfx *commands)
-{
-  /* Clear the Z-buffer  */
+  /* NuSystem provides the depth buffer (nuGfxZBuffer) and the current color buffer (nuGfxCfb_ptr). */
+  /* Treat the depth buffer as a color image while filling it with farthest depth. */
   gDPSetDepthImage(commands++, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
   gDPSetCycleType(commands++, G_CYC_FILL);
   gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
-  /* Clearing the Z buffer with the maximum value: */
-  gDPSetFillColor(commands++, (GPACK_ZDZ(G_MAXFBZ, 0) << 16 | GPACK_ZDZ(G_MAXFBZ, 0)));
+  gDPSetFillColor(commands++, FILL_PAIR(GPACK_ZDZ(G_MAXFBZ, 0)));
   gDPFillRectangle(commands++, 0, 0, SCREEN_WD - 1, SCREEN_HT - 1);
+
+  /* Finish all depth writes before changing the RDP destination. */
   gDPPipeSync(commands++);
-
-  /* Clear the frame buffer  */
   gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, osVirtualToPhysical(nuGfxCfb_ptr));
-  /* Fill the color frame buffer with grey: */
-  gDPSetFillColor(commands++, (GPACK_RGBA5551(64, 64, 64, 1) << 16 | GPACK_RGBA5551(64, 64, 64, 1)));
-
-  /* Gfx *gdl, s32 ulx, s32 uly, s32 lrx, s32 lry */
+  gDPSetFillColor(commands++, FILL_PAIR(GPACK_RGBA5551(64, 64, 64, 1)));
   gDPFillRectangle(commands++, 0, 0, SCREEN_WD - 1, SCREEN_HT - 1);
-  /* As a general rule, the gDPPipeSync command must be inserted after a series of primitives. */
   gDPPipeSync(commands++);
 
   return commands;
 }
+
+#undef FILL_PAIR

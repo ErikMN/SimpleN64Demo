@@ -1,13 +1,13 @@
-/* A definition of outside reference for graphics etc. */
-#ifndef _GRAPHIC_H_
-#define _GRAPHIC_H_
+/* Framebuffer dimensions and graphics preparation for the NuSystem demo. */
+#ifndef SIMPLE_N64_DEMO_NUSYS_GRAPHIC_H
+#define SIMPLE_N64_DEMO_NUSYS_GRAPHIC_H
 
-/* The screen size  */
+#include <ultra64.h>
+
 #define SCREEN_HT 240
 #define SCREEN_WD 320
 
-/* Append graphics initialization commands and return the next free entry. */
-Gfx *gfxRCPInit(Gfx *commands);
-Gfx *gfxClearCfb(Gfx *commands);
+/* Append graphics setup and buffer clear commands, then return the next free entry. */
+Gfx *prepareFrame(Gfx *commands);
 
-#endif /* _GRAPHIC_H_ */
+#endif /* SIMPLE_N64_DEMO_NUSYS_GRAPHIC_H */

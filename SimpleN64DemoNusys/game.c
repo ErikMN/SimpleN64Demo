@@ -110,11 +110,7 @@ makeDL(bool controllerConnected)
   GraphicsFrame *frame = &frames[frameIndex];
   Gfx *commands = frame->displayList;
 
-  /* Initialize RCP */
-  commands = gfxRCPInit(commands);
-
-  /* Clear the frame and Z-buffer */
-  commands = gfxClearCfb(commands);
+  commands = prepareFrame(commands);
 
   /* Set the camera projection and normalize it before transforming any vertices. */
   u16 perspNorm;
