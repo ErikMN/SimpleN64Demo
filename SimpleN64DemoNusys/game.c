@@ -14,8 +14,23 @@ static float roll;     /* Angle of rotation of roll (in degrees, x-axis) */
 static float pitch;    /* Angle of rotation of pitch (in degrees, y-axis) */
 static bool showSquare;
 
-static void drawSquare(void);
-static void drawCube(void);
+#define DISPLAY_LIST_CAPACITY 2048
+
+/* Keep the matrices and commands for each in-flight model task together. */
+typedef struct {
+  Mtx projection;
+  Mtx translate;
+  Mtx rotate;
+  Mtx position;
+  Mtx roll;
+  Mtx pitch;
+  Gfx displayList[DISPLAY_LIST_CAPACITY];
+} GraphicsFrame;
+
+static GraphicsFrame frames[2];
+
+static Gfx *drawSquare(Gfx *commands);
+static Gfx *drawCube(Gfx *commands);
 
 #ifndef ARRAY_SIZE
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof(0 [x]))
@@ -38,60 +53,58 @@ initGame(void)
 void
 makeDL(void)
 {
-  Dynamic *matrices = &gfx_dynamic[gfx_gtask_no];
+  static unsigned frameIndex;
+  GraphicsFrame *frame = &frames[frameIndex];
+  Gfx *commands = frame->displayList;
   char conbuf[20] = { 0 };
 
-  glistp = &gfx_glist[gfx_gtask_no][0];
-
   /* Initialize RCP */
-  gfxRCPInit();
+  commands = gfxRCPInit(commands);
 
   /* Clear the frame and Z-buffer */
-  gfxClearCfb();
+  commands = gfxClearCfb(commands);
 
   /* Set the camera projection and normalize it before transforming any vertices. */
   u16 perspNorm;
-  guPerspective(&matrices->projection, &perspNorm, 60.0F, (f32)SCREEN_WD / (f32)SCREEN_HT, 10.0F, 999.0F, 1.0F);
-  gSPPerspNormalize(glistp++, perspNorm);
+  guPerspective(&frame->projection, &perspNorm, 60.0F, (f32)SCREEN_WD / (f32)SCREEN_HT, 10.0F, 999.0F, 1.0F);
+  gSPPerspNormalize(commands++, perspNorm);
 
   /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guRotate.htm */
-  guRotate(&matrices->rotate, theta, 0.0F, 0.0F, 1.0F);
+  guRotate(&frame->rotate, theta, 0.0F, 0.0F, 1.0F);
 
   /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guTranslate.htm */
-  guTranslate(&matrices->translate, triPos_x, triPos_y, 0.0F);
+  guTranslate(&frame->translate, triPos_x, triPos_y, 0.0F);
 
   /*
    * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guPosition.htm
    * (m, roll, pitch, yaw, scale, x-trans, y-trans, z-trans)
    */
-  guPosition(&matrices->position, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, triPos_z);
-  guPosition(&matrices->roll, roll, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
-  guPosition(&matrices->pitch, 0.0F, pitch, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
+  guPosition(&frame->position, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, triPos_z);
+  guPosition(&frame->roll, roll, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
+  guPosition(&frame->pitch, 0.0F, pitch, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
 
   /* Both models use the same projection and model transformations. */
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->projection), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->translate), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->rotate), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->position), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->roll), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->pitch), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame->projection), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame->translate), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame->rotate), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame->position), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame->roll), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame->pitch), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
 
   if (showSquare) {
-    drawSquare();
+    commands = drawSquare(commands);
   } else {
-    drawCube();
+    commands = drawCube(commands);
   }
 
-  gDPFullSync(glistp++);
-  gSPEndDisplayList(glistp++);
+  gDPFullSync(commands++);
+  gSPEndDisplayList(commands++);
 
-  assert((glistp - gfx_glist[gfx_gtask_no]) < GFX_GLIST_LEN);
+  assert((commands - frame->displayList) < DISPLAY_LIST_CAPACITY);
 
-  /* Activate the task and switch display buffers */
-  nuGfxTaskStart(&gfx_glist[gfx_gtask_no][0],
-                 (s32)(glistp - gfx_glist[gfx_gtask_no]) * sizeof(Gfx),
-                 NU_GFX_UCODE_F3DEX,
-                 NU_SC_NOSWAPBUFFER);
+  /* Submit the model task without swapping the color buffer. */
+  nuGfxTaskStart(
+      frame->displayList, (u32)(commands - frame->displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX, NU_SC_NOSWAPBUFFER);
 
   if (contPattern & 0x1) {
     /* Change character representation positions */
@@ -126,8 +139,8 @@ makeDL(void)
   /* Display characters on the frame buffer */
   nuDebConDisp(NU_SC_SWAPBUFFER);
 
-  /* Switch display list buffers */
-  gfx_gtask_no ^= 1;
+  /* Alternate the storage used for the next model task. */
+  frameIndex ^= 1;
 }
 
 /* The game progressing process */
@@ -242,22 +255,24 @@ static Vtx shade_vtx[] =  {
 /* clang-format on */
 
 /* Draw a square */
-static void
-drawSquare(void)
+static Gfx *
+drawSquare(Gfx *commands)
 {
-  gSPVertex(glistp++, shade_vtx, ARRAY_SIZE(shade_vtx), 0);
+  gSPVertex(commands++, shade_vtx, ARRAY_SIZE(shade_vtx), 0);
 
-  gDPPipeSync(glistp++);
-  gDPSetCycleType(glistp++, G_CYC_1CYCLE);
-  gDPSetRenderMode(glistp++, G_RM_AA_OPA_SURF, G_RM_AA_OPA_SURF2);
-  gSPClearGeometryMode(glistp++, 0xFFFFFFFF);
-  gSPSetGeometryMode(glistp++, G_SHADE | G_SHADING_SMOOTH);
+  gDPPipeSync(commands++);
+  gDPSetCycleType(commands++, G_CYC_1CYCLE);
+  gDPSetRenderMode(commands++, G_RM_AA_OPA_SURF, G_RM_AA_OPA_SURF2);
+  gSPClearGeometryMode(commands++, 0xFFFFFFFF);
+  gSPSetGeometryMode(commands++, G_SHADE | G_SHADING_SMOOTH);
 
   /* The triangle surface flags */
   s32 f0 = 0;
   s32 f1 = 0;
 
-  gSP2Triangles(glistp++, 0, 1, 2, f0, 0, 2, 3, f1);
+  gSP2Triangles(commands++, 0, 1, 2, f0, 0, 2, 3, f1);
+
+  return commands;
 }
 
 /* Cube dimensions */
@@ -299,26 +314,26 @@ static Vtx shade_cube_vtx[] = {
 /* clang-format on */
 
 /* Draw a cube */
-static void
-drawCube(void)
+static Gfx *
+drawCube(Gfx *commands)
 {
   /*
    * Loads into the RSP vertex buffer the vertices that will be used by the gSPXTriangle commands that generates
    * polygons. https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPVertex.htm
    */
-  gSPVertex(glistp++, shade_cube_vtx, ARRAY_SIZE(shade_cube_vtx), 0);
+  gSPVertex(commands++, shade_cube_vtx, ARRAY_SIZE(shade_cube_vtx), 0);
 
-  gDPPipeSync(glistp++);
-  gDPSetCycleType(glistp++, G_CYC_1CYCLE);
+  gDPPipeSync(commands++);
+  gDPSetCycleType(commands++, G_CYC_1CYCLE);
 
   /*
    * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gdp/gDPSetRenderMode.htm
    * (AA_: Antialiasing, RA_: Simple antialiasing (not as pretty as AA, but somewhat faster), ZB_: Z-buffering)
    */
-  gDPSetRenderMode(glistp++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
-  gSPClearGeometryMode(glistp++, 0xFFFFFFFF);
+  gDPSetRenderMode(commands++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
+  gSPClearGeometryMode(commands++, 0xFFFFFFFF);
   /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPSetGeometryMode.htm */
-  gSPSetGeometryMode(glistp++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH);
+  gSPSetGeometryMode(commands++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH);
 
   /*
    * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSP2Triangles.htm
@@ -330,17 +345,19 @@ drawCube(void)
   s32 f1 = 0;
 
   /* Front                A1, B1, C1 + A1, D1, C1 */
-  gSP2Triangles(glistp++, 0, 1, 2, f0, 0, 3, 2, f1);
+  gSP2Triangles(commands++, 0, 1, 2, f0, 0, 3, 2, f1);
   /* Back                 A2, B2, C2 + A2, D2, C2 */
-  gSP2Triangles(glistp++, 4, 5, 6, f0, 4, 7, 6, f1);
+  gSP2Triangles(commands++, 4, 5, 6, f0, 4, 7, 6, f1);
 
   /* Side1 (left)         A1, A2, D2 + A1, D1, D2 */
-  gSP2Triangles(glistp++, 0, 4, 7, f0, 0, 3, 7, f1);
+  gSP2Triangles(commands++, 0, 4, 7, f0, 0, 3, 7, f1);
   /* Side2 (right)        B1, B2, C2 + B1, C1, C2 */
-  gSP2Triangles(glistp++, 1, 5, 6, f0, 1, 2, 6, f1);
+  gSP2Triangles(commands++, 1, 5, 6, f0, 1, 2, 6, f1);
 
   /* Top                  A2, B2, B1 + A2, A1, B1 */
-  gSP2Triangles(glistp++, 4, 5, 1, f0, 4, 0, 1, f1);
+  gSP2Triangles(commands++, 4, 5, 1, f0, 4, 0, 1, f1);
   /* Bottom               D2, C2, C1 + D2, D1, C1 */
-  gSP2Triangles(glistp++, 7, 6, 2, f0, 7, 3, 2, f1);
+  gSP2Triangles(commands++, 7, 6, 2, f0, 7, 3, 2, f1);
+
+  return commands;
 }

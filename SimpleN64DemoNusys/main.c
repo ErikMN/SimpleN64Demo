@@ -48,8 +48,8 @@ mainproc(void)
 void
 retraceCallbackFunction(int pendingGfx)
 {
-  /* Provide the display process if 2 or less RCP tasks are processing or
-   * waiting for the process.
+  /* Each model task is followed by a console task. If both model buffers are still
+   * in use, at least three tasks remain in the FIFO queue. Skip rendering for this retrace.
    */
   if (pendingGfx < 3) {
     makeDL();

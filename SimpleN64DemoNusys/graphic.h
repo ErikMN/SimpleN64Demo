@@ -6,31 +6,8 @@
 #define SCREEN_HT 240
 #define SCREEN_WD 320
 
-/* The maximum length of the display list of one task  */
-#define GFX_GLIST_LEN 2048
-
-/* The structure of the projection-matrix  */
-typedef struct {
-  Mtx projection;
-  Mtx translate;
-  Mtx rotate;
-  Mtx position;
-  Mtx roll;
-  Mtx pitch;
-} Dynamic;
-
-/* Parameters */
-extern Dynamic gfx_dynamic[];
-extern Gfx *glistp;
-extern Gfx gfx_glist[][GFX_GLIST_LEN];
-extern u32 gfx_gtask_no;
-
-/* Graphics functions */
-extern void gfxRCPInit(void);
-extern void gfxClearCfb(void);
-
-/* HW init functions */
-extern Gfx setup_rdpstate[];
-extern Gfx setup_rspstate[];
+/* Append graphics initialization commands and return the next free entry. */
+Gfx *gfxRCPInit(Gfx *commands);
+Gfx *gfxClearCfb(Gfx *commands);
 
 #endif /* _GRAPHIC_H_ */
