@@ -12,7 +12,7 @@ static float triPos_y; /* The display position-Y */
 static float triPos_z; /* The display position-Z */
 static float roll;     /* Angle of rotation of roll (in degrees, x-axis) */
 static float pitch;    /* Angle of rotation of pitch (in degrees, y-axis) */
-static int model;      /* Select the model to be rendered */
+static bool showSquare;
 
 static void drawSquare(void);
 static void drawCube(void);
@@ -31,7 +31,7 @@ initGame(void)
   theta = 0.0;
   roll = 0.0;
   pitch = 0.0;
-  model = 1;
+  showSquare = false;
 }
 
 /* Make the display list and activate the task */
@@ -76,16 +76,10 @@ makeDL(void)
   gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->roll), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
   gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->pitch), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
 
-  switch (model) {
-  case 1:
-    /* Draw a cube */
-    drawCube();
-    break;
-  case 2:
-    /* Draw a square */
+  if (showSquare) {
     drawSquare();
-  default:
-    break;
+  } else {
+    drawCube();
   }
 
   gDPFullSync(glistp++);
@@ -140,22 +134,21 @@ makeDL(void)
 void
 updateGame(void)
 {
-  static float vel = 1.0;
-  char conbuf[20];
+  static float step = 1.0F;
 
-  /* Data reading of controller 1 */
   nuContDataGetEx(contdata, 0);
+  const u16 buttons = contdata[0].button;
+  const u16 pressed = contdata[0].trigger;
 
-  /* Change the display position by stick data */
+  /* Change the model position using the analog stick. */
   triPos_x = contdata->stick_x;
   triPos_y = contdata->stick_y;
 
-  /* The reverse rotation by the A button */
-  if (contdata[0].trigger & START_BUTTON) {
-    vel = -vel;
+  /* Start reverses the direction of rotation and zoom. */
+  if (pressed & START_BUTTON) {
+    step = -step;
     nuDebConTextPos(0, 12, 1);
-    sprintf(conbuf, "START button Push");
-    nuDebConCPuts(0, conbuf);
+    nuDebConCPuts(0, "START button Push");
     nuDebConDisp(NU_SC_SWAPBUFFER);
   }
   nuDebConClear(0);
@@ -181,78 +174,60 @@ updateGame(void)
     pitch += 360.0;
   }
 
-  if (contdata[0].button & A_BUTTON) {
+  if (buttons & A_BUTTON) {
     nuDebConTextPos(0, 12, 2);
-    sprintf(conbuf, "A button hold");
-    nuDebConCPuts(0, conbuf);
-    roll += vel;
+    nuDebConCPuts(0, "A button hold");
+    roll += step;
   }
 
-  if (contdata[0].button & B_BUTTON) {
+  if (buttons & B_BUTTON) {
     nuDebConTextPos(0, 12, 2);
-    sprintf(conbuf, "B button hold");
-    nuDebConCPuts(0, conbuf);
-    pitch += vel;
+    nuDebConCPuts(0, "B button hold");
+    pitch += step;
   }
 
-  if (contdata[0].button & L_TRIG) {
+  if (buttons & L_TRIG) {
     nuDebConTextPos(0, 12, 2);
-    sprintf(conbuf, "L button hold");
-    nuDebConCPuts(0, conbuf);
-    triPos_z += vel;
+    nuDebConCPuts(0, "L button hold");
+    triPos_z += step;
   }
 
-  if (contdata[0].button & R_TRIG) {
+  if (buttons & R_TRIG) {
     nuDebConTextPos(0, 12, 2);
-    sprintf(conbuf, "R button hold");
-    nuDebConCPuts(0, conbuf);
-    triPos_z -= vel;
+    nuDebConCPuts(0, "R button hold");
+    triPos_z -= step;
   }
 
-  if (contdata[0].button & Z_TRIG) {
+  if (buttons & Z_TRIG) {
     nuDebConTextPos(0, 12, 2);
-    sprintf(conbuf, "Z button hold");
-    nuDebConCPuts(0, conbuf);
-    theta -= vel;
+    nuDebConCPuts(0, "Z button hold");
+    theta -= step;
   }
 
-  /* Reset the postition */
-  if (contdata[0].button & U_CBUTTONS) {
+  /* Reset the model and its position. */
+  if (buttons & U_CBUTTONS) {
     nuDebConTextPos(0, 12, 1);
-    sprintf(conbuf, "GAME RESET!");
-    nuDebConCPuts(0, conbuf);
+    nuDebConCPuts(0, "GAME RESET!");
     initGame();
   }
 
-  /* Switch the model */
-  if (contdata[0].trigger & D_CBUTTONS) {
-    if (model == 1) {
-      model = 2;
-    } else if (model == 2) {
-      model = 1;
-    }
-
+  /* Switch models once per C-down press. */
+  if (pressed & D_CBUTTONS) {
+    showSquare = !showSquare;
     nuDebConTextPos(0, 12, 1);
-    if (model == 1) {
-      sprintf(conbuf, "CUBE");
-    } else if (model == 2) {
-      sprintf(conbuf, "SQUARE");
-    }
-    nuDebConCPuts(0, conbuf);
+    nuDebConCPuts(0, showSquare ? "SQUARE" : "CUBE");
   }
 
-  if (contdata[0].button & L_CBUTTONS) {
+  if (buttons & L_CBUTTONS) {
     nuDebConTextPos(0, 12, 1);
-    sprintf(conbuf, "FASTER");
-    nuDebConCPuts(0, conbuf);
-    vel = 5;
+    nuDebConCPuts(0, "FASTER");
+    step = 5;
   }
 
-  if (contdata[0].button & R_CBUTTONS) {
+  if (buttons & R_CBUTTONS) {
     nuDebConTextPos(0, 12, 1);
-    sprintf(conbuf, "SLOWER");
-    nuDebConCPuts(0, conbuf);
-    vel = 1;
+    nuDebConCPuts(0, "SLOWER");
+    step = 1;
   }
 }
 
