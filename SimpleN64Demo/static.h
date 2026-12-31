@@ -11,22 +11,8 @@
 // Size of each CPU thread stack, in bytes.
 #define STACKSIZE 0x2000
 
-#define GLIST_LEN 2048
 // The spec preprocessor needs the constants above, not the C declarations below.
 #ifdef _LANGUAGE_C
-
-// Per-frame matrices and graphics commands, flushed together before starting the RSP.
-typedef struct {
-  Mtx projection;
-  Mtx translate;
-  Mtx modeling;
-  Mtx rotate;
-  Mtx roll;
-  Mtx pitch;
-  Gfx glist[GLIST_LEN];
-} Dynamic;
-
-extern Dynamic dynamic;
 
 // Display lists stored in the static ROM segment.
 extern Gfx prepare_frame_dl[];

@@ -1,4 +1,5 @@
 // Start the N64 services, load graphics data, and run the libultra demo.
+#include <stdbool.h>
 #include <ultra64.h>
 
 #include "static.h"
@@ -30,36 +31,25 @@ static OSMesg piRequestSlots[PI_QUEUE_CAPACITY];
 static OSMesgQueue frameComplete, videoRetrace;
 static OSMesg frameCompleteSlot, videoRetraceSlot;
 
-Dynamic dynamic; // Dynamic data
-
-// Task descriptor:
-OSTask tlist = {
-  M_GFXTASK,                       // task type
-  OS_TASK_DP_WAIT,                 // task flags
-  NULL,                            // boot ucode pointer (fill in later)
-  0,                               // boot ucode size (fill in later)
-  NULL,                            // task ucode pointer (fill in later)
-  SP_UCODE_SIZE,                   // task ucode size
-  NULL,                            // task ucode data pointer (fill in later)
-  SP_UCODE_DATA_SIZE,              // task ucode data size
-  &dram_stack[0],                  // task dram stack pointer
-  SP_DRAM_STACK_SIZE8,             // task dram stack size
-  &rdp_output[0],                  // task fifo buffer start ptr
-  &rdp_output[0] + RDP_OUTPUT_LEN, // task fifo buffer end ptr
-  NULL,                            // task data pointer (fill in later)
-  0,                               // task data size (fill in later)
-  NULL,                            // task yield buffer ptr (not used here)
-  0                                // task yield buffer size (not used here)
-};
-
-Gfx *glistp; // global for test case procs
+// The RSP reads these matrices and commands from RAM during a graphics task.
+#define DISPLAY_LIST_CAPACITY 2048
+static struct {
+  Mtx projection;
+  Mtx translate;
+  Mtx modeling;
+  Mtx rotate;
+  Mtx roll;
+  Mtx pitch;
+  Gfx displayList[DISPLAY_LIST_CAPACITY];
+} frame;
 
 static float x, y, theta, roll, pitch;
 static float z = -300.0F;
 static float step = 1.0F;
-static int drawSquare;
-static int rdp_flag = 0; // 0:xbus , 1:fifo
-static int draw_buffer = 0;
+static bool drawSquare;
+
+// Select FIFO microcode instead of direct RSP-to-RDP (XBUS) output.
+static const bool useFifo = false;
 
 // Entry point selected by spec. No thread is running yet.
 void
@@ -166,11 +156,11 @@ updateControls(const OSContPad *pad)
   if (buttons & U_CBUTTONS) {
     x = y = theta = roll = pitch = 0.0F;
     z = -300.0F;
-    drawSquare = 0;
+    drawSquare = false;
     newNotice = "GAME RESET!";
   }
   if (pressed & D_CBUTTONS) {
-    drawSquare ^= 1;
+    drawSquare = !drawSquare;
     newNotice = drawSquare ? "SQUARE" : "CUBE";
   }
   if (buttons & L_CBUTTONS) {
@@ -193,13 +183,48 @@ updateControls(const OSContPad *pad)
   return notice;
 }
 
-// This is the main routine of the app.
+// Build a display list and return its size in bytes for the RSP task.
+static u32
+buildDisplayList(const char *staticSegment, u16 *framebuffer)
+{
+  u16 perspNorm;
+  // A fixed field of view and clipping range define the camera projection.
+  guPerspective(&frame.projection, &perspNorm, 60.0F, (f32)SCREEN_WD / (f32)SCREEN_HT, 10.0F, 999.0F, 1.0F);
+
+  guTranslate(&frame.translate, x, y, 0.0F);
+  guRotate(&frame.rotate, theta, 0.0F, 0.0F, 1.0F);
+  guTranslate(&frame.modeling, 0.0F, 0.0F, z);
+  guRotate(&frame.roll, roll, 1.0F, 0.0F, 0.0F);
+  guRotate(&frame.pitch, pitch, 0.0F, 1.0F, 0.0F);
+
+  Gfx *commands = frame.displayList;
+
+  // Map the static graphics and back buffer for this frame.
+  gSPSegment(commands++, 0, 0); // Segment zero uses physical addresses.
+  gSPSegment(commands++, STATIC_SEGMENT, OS_K0_TO_PHYSICAL(staticSegment));
+  gSPSegment(commands++, CFB_SEGMENT, OS_K0_TO_PHYSICAL(framebuffer));
+
+  gSPDisplayList(commands++, prepare_frame_dl);
+
+  gSPPerspNormalize(commands++, perspNorm);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.projection), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.translate), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.rotate), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.modeling), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.roll), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.pitch), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPDisplayList(commands++, drawSquare ? shadetri_simple_dl : shade_cube_dl);
+
+  gDPFullSync(commands++);
+  gSPEndDisplayList(commands++);
+
+  return (u32)((commands - frame.displayList) * sizeof(Gfx));
+}
+
+// Poll the controller, render one frame, and present it at vertical retrace.
 static void
 mainproc(void *cartridge)
 {
-  OSTask *tlistp;
-  Dynamic *dynamicp;
-  u16 perspNorm;
   osSyncPrintf("Hello World!\n");
 
   osCreateMesgQueue(&frameComplete, &frameCompleteSlot, 1);
@@ -214,74 +239,39 @@ mainproc(void *cartridge)
 
   initController();
 
-  // Main game loop
+  // The microcode and scratch buffers are the same for every frame.
+  OSTask task = {
+    .t = {
+      .type = M_GFXTASK,
+      .flags = OS_TASK_DP_WAIT,
+      .ucode_boot = (u64 *)rspbootTextStart,
+      .ucode_boot_size = (u32)rspbootTextEnd - (u32)rspbootTextStart,
+      .ucode = (u64 *)(useFifo ? gspF3DEX2_fifoTextStart : gspF3DEX2_xbusTextStart),
+      .ucode_size = SP_UCODE_SIZE,
+      .ucode_data = (u64 *)(useFifo ? gspF3DEX2_fifoDataStart : gspF3DEX2_xbusDataStart),
+      .ucode_data_size = SP_UCODE_DATA_SIZE,
+      .dram_stack = dram_stack,
+      .dram_stack_size = SP_DRAM_STACK_SIZE8,
+      .output_buff = rdp_output,
+      // FIFO microcode expects the end address of the output buffer.
+      .output_buff_size = rdp_output + RDP_OUTPUT_LEN,
+      .data_ptr = (u64 *)frame.displayList,
+    },
+  };
+  unsigned drawBuffer = 0;
+
   while (1) {
     OSContPad pad = readController();
     const char *notice = updateControls(&pad);
 
-    // pointers to build the display list.
-    tlistp = &tlist;
-    dynamicp = &dynamic;
+    task.t.data_size = buildDisplayList(staticSegment, cfb[drawBuffer]);
 
-    // Creates a perspective projection matrix
-    guPerspective(&dynamicp->projection,           // Pointer to the resulting 4x4 projection matrix
-                  &perspNorm,                      // Pointer to the resulting numerical value
-                  60.0F,                           // The angle of view in the vertical (y) direction
-                  (f32)SCREEN_WD / (f32)SCREEN_HT, // The aspect ratio
-                  10.0F,                           // Distance from viewpoint to near clipping plane
-                  999.0F,                          // Distance from viewpoint to far clipping plane
-                  1.0F);                           // Scale for matrix elements
+    // Make the CPU's matrix and display-list writes visible to the RSP.
+    osWritebackDCache(&frame, sizeof(frame));
+    osSpTaskStart(&task);
+    (void)osRecvMesg(&frameComplete, NULL, OS_MESG_BLOCK);
 
-    guTranslate(&dynamicp->translate, x, y, 0.0F);
-    guRotate(&dynamicp->rotate, theta, 0.0F, 0.0F, 1.0F);
-    guTranslate(&dynamicp->modeling, 0.0F, 0.0F, z);
-    guRotate(&dynamicp->roll, roll, 1.0F, 0.0F, 0.0F);
-    guRotate(&dynamicp->pitch, pitch, 0.0F, 1.0F, 0.0F);
-
-    glistp = dynamicp->glist;
-
-    // Tell RCP where each segment is
-    gSPSegment(glistp++, 0, 0x0); // Physical address segment
-    gSPSegment(glistp++, STATIC_SEGMENT, OS_K0_TO_PHYSICAL(staticSegment));
-    gSPSegment(glistp++, CFB_SEGMENT, OS_K0_TO_PHYSICAL(cfb[draw_buffer]));
-
-    gSPDisplayList(glistp++, prepare_frame_dl);
-
-    gSPPerspNormalize(glistp++, perspNorm);
-    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->projection), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
-    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->translate), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
-    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->rotate), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->modeling), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->roll), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-    gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&dynamicp->pitch), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-    gSPDisplayList(glistp++, drawSquare ? shadetri_simple_dl : shade_cube_dl);
-
-    gDPFullSync(glistp++);
-    gSPEndDisplayList(glistp++);
-
-    // Build graphics task:
-    tlistp->t.ucode_boot = (u64 *)rspbootTextStart;
-    tlistp->t.ucode_boot_size = (u32)rspbootTextEnd - (u32)rspbootTextStart;
-
-    // choose which ucode to run:
-    if (rdp_flag) {
-      // RSP output over FIFO to RDP
-      tlistp->t.ucode = (u64 *)gspF3DEX2_fifoTextStart;
-      tlistp->t.ucode_data = (u64 *)gspF3DEX2_fifoDataStart;
-    } else {
-      // RSP output over XBUS to RDP:
-      tlistp->t.ucode = (u64 *)gspF3DEX2_xbusTextStart;
-      tlistp->t.ucode_data = (u64 *)gspF3DEX2_xbusDataStart;
-    }
-
-    // initial display list:
-    tlistp->t.data_ptr = (u64 *)dynamicp->glist;
-    tlistp->t.data_size = (u32)((glistp - dynamicp->glist) * sizeof(Gfx));
-
-    // Write back dirty cache lines that need to be read by the RCP.
-    osWritebackDCache(&dynamic, sizeof(dynamic));
-    osSpTaskStart(tlistp);                                 // start up the RSP task
-    (void)osRecvMesg(&frameComplete, NULL, OS_MESG_BLOCK); // wait for RDP completion
+    // The RDP has finished before the CPU writes the HUD to the same buffer.
     const HudState hud = {
       .x = x,
       .y = y,
@@ -293,12 +283,12 @@ mainproc(void *cartridge)
       .buttons = pad.button,
       .connected = pad.errno == 0,
     };
-    drawHud(cfb[draw_buffer], &hud);
-    osViSwapBuffer(cfb[draw_buffer]); // setup to swap buffers
+    drawHud(cfb[drawBuffer], &hud);
+    osViSwapBuffer(cfb[drawBuffer]);
 
     // Discard a pending retrace and wait for the next buffer swap.
     (void)osRecvMesg(&videoRetrace, NULL, OS_MESG_NOBLOCK);
     (void)osRecvMesg(&videoRetrace, NULL, OS_MESG_BLOCK);
-    draw_buffer ^= 1;
+    drawBuffer ^= 1;
   }
 }
