@@ -14,8 +14,8 @@ static float roll;     /* Angle of rotation of roll (in degrees, x-axis) */
 static float pitch;    /* Angle of rotation of pitch (in degrees, y-axis) */
 static int model;      /* Select the model to be rendered */
 
-void shadetri(Dynamic *dynamicp);
-void shadecube(Dynamic *dynamicp);
+static void drawSquare(void);
+static void drawCube(void);
 
 #ifndef ARRAY_SIZE
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof(0 [x]))
@@ -38,11 +38,9 @@ initGame(void)
 void
 makeDL(void)
 {
-  Dynamic *dynamicp = NULL;
+  Dynamic *matrices = &gfx_dynamic[gfx_gtask_no];
   char conbuf[20] = { 0 };
 
-  /* Specify the display list buffer */
-  dynamicp = &gfx_dynamic[gfx_gtask_no];
   glistp = &gfx_glist[gfx_gtask_no][0];
 
   /* Initialize RCP */
@@ -53,31 +51,39 @@ makeDL(void)
 
   /* Set the camera projection and normalize it before transforming any vertices. */
   u16 perspNorm;
-  guPerspective(&dynamicp->projection, &perspNorm, 60.0F, (f32)SCREEN_WD / (f32)SCREEN_HT, 10.0F, 999.0F, 1.0F);
+  guPerspective(&matrices->projection, &perspNorm, 60.0F, (f32)SCREEN_WD / (f32)SCREEN_HT, 10.0F, 999.0F, 1.0F);
   gSPPerspNormalize(glistp++, perspNorm);
 
   /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guRotate.htm */
-  guRotate(&dynamicp->rotate, theta, 0.0F, 0.0F, 1.0F);
+  guRotate(&matrices->rotate, theta, 0.0F, 0.0F, 1.0F);
 
   /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guTranslate.htm */
-  guTranslate(&dynamicp->translate, triPos_x, triPos_y, 0.0F);
+  guTranslate(&matrices->translate, triPos_x, triPos_y, 0.0F);
 
   /*
    * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guPosition.htm
    * (m, roll, pitch, yaw, scale, x-trans, y-trans, z-trans)
    */
-  guPosition(&dynamicp->position, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, triPos_z);
-  guPosition(&dynamicp->roll, roll, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
-  guPosition(&dynamicp->pitch, 0.0F, pitch, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
+  guPosition(&matrices->position, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, triPos_z);
+  guPosition(&matrices->roll, roll, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
+  guPosition(&matrices->pitch, 0.0F, pitch, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F);
+
+  /* Both models use the same projection and model transformations. */
+  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->projection), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
+  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->translate), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->rotate), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->position), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->roll), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&matrices->pitch), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
 
   switch (model) {
   case 1:
     /* Draw a cube */
-    shadecube(dynamicp);
+    drawCube();
     break;
   case 2:
     /* Draw a square */
-    shadetri(dynamicp);
+    drawSquare();
   default:
     break;
   }
@@ -261,16 +267,9 @@ static Vtx shade_vtx[] =  {
 /* clang-format on */
 
 /* Draw a square */
-void
-shadetri(Dynamic *dynamicp)
+static void
+drawSquare(void)
 {
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->projection)), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->translate)), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->rotate)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->position)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->roll)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->pitch)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-
   gSPVertex(glistp++, shade_vtx, ARRAY_SIZE(shade_vtx), 0);
 
   gDPPipeSync(glistp++);
@@ -325,20 +324,9 @@ static Vtx shade_cube_vtx[] = {
 /* clang-format on */
 
 /* Draw a cube */
-void
-shadecube(Dynamic *dynamicp)
+static void
+drawCube(void)
 {
-  /*
-   * Inserts matrix operations in the display list
-   * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPMatrix.htm
-   */
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->projection)), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->translate)), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->rotate)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->position)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->roll)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPMatrix(glistp++, OS_K0_TO_PHYSICAL(&(dynamicp->pitch)), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-
   /*
    * Loads into the RSP vertex buffer the vertices that will be used by the gSPXTriangle commands that generates
    * polygons. https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPVertex.htm
