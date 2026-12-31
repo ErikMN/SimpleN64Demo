@@ -48,8 +48,8 @@ mainproc(void)
 void
 retraceCallbackFunction(int pendingGfx)
 {
-  /* Each model task is followed by a console task. If both model buffers are still
-   * in use, at least three tasks remain in the FIFO queue. Skip rendering for this retrace.
+  /* A rendered frame queues one model task and one console task. With fewer
+   * than three pending tasks, the next pair of buffers is safe to reuse.
    */
   if (pendingGfx < 3) {
     makeDL();

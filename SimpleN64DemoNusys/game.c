@@ -14,6 +14,11 @@ static float roll;     /* Angle of rotation of roll (in degrees, x-axis) */
 static float pitch;    /* Angle of rotation of pitch (in degrees, y-axis) */
 static bool showSquare;
 
+/* Controller messages are drawn with the next completed model frame. */
+static const char *notice;
+static unsigned noticeTicks;
+static const char *heldButton;
+
 #define DISPLAY_LIST_CAPACITY 2048
 
 /* Keep the matrices and commands for each in-flight model task together. */
@@ -49,6 +54,53 @@ initGame(void)
   showSquare = false;
 }
 
+/* Prepare the console text for the model that has just been submitted. */
+static void
+drawHud(void)
+{
+  char conbuf[20] = { 0 };
+
+  nuDebConClear(0);
+  if (noticeTicks != 0) {
+    nuDebConTextPos(0, 12, 1);
+    nuDebConCPuts(0, notice);
+  }
+  if (heldButton) {
+    nuDebConTextPos(0, 12, 2);
+    nuDebConCPuts(0, heldButton);
+  }
+
+  if (contPattern & 0x1) {
+    /* Change character representation positions */
+    nuDebConTextPos(0, 12, 23);
+    sprintf(conbuf, "triPos_x=%5.1f", triPos_x);
+    nuDebConCPuts(0, conbuf);
+
+    nuDebConTextPos(0, 12, 24);
+    sprintf(conbuf, "triPos_y=%5.1f", triPos_y);
+    nuDebConCPuts(0, conbuf);
+
+    nuDebConTextPos(0, 12, 25);
+    sprintf(conbuf, "triPos_z=%5.1f", triPos_z);
+    nuDebConCPuts(0, conbuf);
+
+    nuDebConTextPos(0, 12, 26);
+    sprintf(conbuf, "Roll=%5.1f", roll);
+    nuDebConCPuts(0, conbuf);
+
+    nuDebConTextPos(0, 12, 27);
+    sprintf(conbuf, "Pitch=%5.1f", pitch);
+    nuDebConCPuts(0, conbuf);
+
+    nuDebConTextPos(0, 12, 28);
+    sprintf(conbuf, "Angle=%5.1f", theta);
+    nuDebConCPuts(0, conbuf);
+  } else {
+    nuDebConTextPos(0, 9, 24);
+    nuDebConCPuts(0, "Controller1 not connected");
+  }
+}
+
 /* Make the display list and activate the task */
 void
 makeDL(void)
@@ -56,7 +108,6 @@ makeDL(void)
   static unsigned frameIndex;
   GraphicsFrame *frame = &frames[frameIndex];
   Gfx *commands = frame->displayList;
-  char conbuf[20] = { 0 };
 
   /* Initialize RCP */
   commands = gfxRCPInit(commands);
@@ -106,37 +157,9 @@ makeDL(void)
   nuGfxTaskStart(
       frame->displayList, (u32)(commands - frame->displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX, NU_SC_NOSWAPBUFFER);
 
-  if (contPattern & 0x1) {
-    /* Change character representation positions */
-    nuDebConTextPos(0, 12, 23);
-    sprintf(conbuf, "triPos_x=%5.1f", triPos_x);
-    nuDebConCPuts(0, conbuf);
+  drawHud();
 
-    nuDebConTextPos(0, 12, 24);
-    sprintf(conbuf, "triPos_y=%5.1f", triPos_y);
-    nuDebConCPuts(0, conbuf);
-
-    nuDebConTextPos(0, 12, 25);
-    sprintf(conbuf, "triPos_z=%5.1f", triPos_z);
-    nuDebConCPuts(0, conbuf);
-
-    nuDebConTextPos(0, 12, 26);
-    sprintf(conbuf, "Roll=%5.1f", roll);
-    nuDebConCPuts(0, conbuf);
-
-    nuDebConTextPos(0, 12, 27);
-    sprintf(conbuf, "Pitch=%5.1f", pitch);
-    nuDebConCPuts(0, conbuf);
-
-    nuDebConTextPos(0, 12, 28);
-    sprintf(conbuf, "Angle=%5.1f", theta);
-    nuDebConCPuts(0, conbuf);
-  } else {
-    nuDebConTextPos(0, 9, 24);
-    nuDebConCPuts(0, "Controller1 not connected");
-  }
-
-  /* Display characters on the frame buffer */
+  /* Draw the HUD and swap the color buffer once, after the model. */
   nuDebConDisp(NU_SC_SWAPBUFFER);
 
   /* Alternate the storage used for the next model task. */
@@ -148,6 +171,9 @@ void
 updateGame(void)
 {
   static float step = 1.0F;
+  const char *newNotice = NULL;
+
+  heldButton = NULL;
 
   nuContDataGetEx(contdata, 0);
   const u16 buttons = contdata[0].button;
@@ -160,14 +186,8 @@ updateGame(void)
   /* Start reverses the direction of rotation and zoom. */
   if (pressed & START_BUTTON) {
     step = -step;
-    nuDebConTextPos(0, 12, 1);
-    nuDebConCPuts(0, "START button Push");
-    nuDebConDisp(NU_SC_SWAPBUFFER);
+    newNotice = "START button Push";
   }
-  nuDebConClear(0);
-
-  /* http://ultra64.ca/files/documentation/online-manuals/functions_reference_manual_2.0i/nusys/nuDebConDisp.html */
-  nuDebConDisp(NU_SC_SWAPBUFFER);
 
   if (theta > 360.0) {
     theta -= 360.0;
@@ -188,59 +208,58 @@ updateGame(void)
   }
 
   if (buttons & A_BUTTON) {
-    nuDebConTextPos(0, 12, 2);
-    nuDebConCPuts(0, "A button hold");
+    heldButton = "A button hold";
     roll += step;
   }
 
   if (buttons & B_BUTTON) {
-    nuDebConTextPos(0, 12, 2);
-    nuDebConCPuts(0, "B button hold");
+    heldButton = "B button hold";
     pitch += step;
   }
 
   if (buttons & L_TRIG) {
-    nuDebConTextPos(0, 12, 2);
-    nuDebConCPuts(0, "L button hold");
+    heldButton = "L button hold";
     triPos_z += step;
   }
 
   if (buttons & R_TRIG) {
-    nuDebConTextPos(0, 12, 2);
-    nuDebConCPuts(0, "R button hold");
+    heldButton = "R button hold";
     triPos_z -= step;
   }
 
   if (buttons & Z_TRIG) {
-    nuDebConTextPos(0, 12, 2);
-    nuDebConCPuts(0, "Z button hold");
+    heldButton = "Z button hold";
     theta -= step;
   }
 
   /* Reset the model and its position. */
   if (buttons & U_CBUTTONS) {
-    nuDebConTextPos(0, 12, 1);
-    nuDebConCPuts(0, "GAME RESET!");
+    newNotice = "GAME RESET!";
     initGame();
   }
 
   /* Switch models once per C-down press. */
   if (pressed & D_CBUTTONS) {
     showSquare = !showSquare;
-    nuDebConTextPos(0, 12, 1);
-    nuDebConCPuts(0, showSquare ? "SQUARE" : "CUBE");
+    newNotice = showSquare ? "SQUARE" : "CUBE";
   }
 
   if (buttons & L_CBUTTONS) {
-    nuDebConTextPos(0, 12, 1);
-    nuDebConCPuts(0, "FASTER");
+    newNotice = "FASTER";
     step = 5;
   }
 
   if (buttons & R_CBUTTONS) {
-    nuDebConTextPos(0, 12, 1);
-    nuDebConCPuts(0, "SLOWER");
+    newNotice = "SLOWER";
     step = 1;
+  }
+
+  /* Keep one-shot messages visible just as in the libultra demo. */
+  if (newNotice) {
+    notice = newNotice;
+    noticeTicks = 30;
+  } else if (noticeTicks != 0) {
+    --noticeTicks;
   }
 }
 
