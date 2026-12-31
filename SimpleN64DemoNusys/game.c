@@ -51,16 +51,10 @@ makeDL(void)
   /* Clear the frame and Z-buffer */
   gfxClearCfb();
 
-  /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/gu_INDEX.htm */
-
-  /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guPerspective.htm */
-  guPerspective(&dynamicp->projection,           /* Pointer to the resulting 4x4 projection matrix */
-                perspNorm,                       /* Pointer to the resulting numerical value */
-                60.0F,                           /* The angle of view in the vertical (y) direction (0 ~ 180 degrees) */
-                (f32)SCREEN_WD / (f32)SCREEN_HT, /* Aspect ratio (width/height) setting the horizontal (x) view */
-                10.0F,                           /* Distance from viewpoint to near clipping plane */
-                999.0F,                          /* Distance from viewpoint to far clipping plane */
-                1.0F);                           /* Scale for matrix elements */
+  /* Set the camera projection and normalize it before transforming any vertices. */
+  u16 perspNorm;
+  guPerspective(&dynamicp->projection, &perspNorm, 60.0F, (f32)SCREEN_WD / (f32)SCREEN_HT, 10.0F, 999.0F, 1.0F);
+  gSPPerspNormalize(glistp++, perspNorm);
 
   /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gu/guRotate.htm */
   guRotate(&dynamicp->rotate, theta, 0.0F, 0.0F, 1.0F);
@@ -281,7 +275,6 @@ shadetri(Dynamic *dynamicp)
 
   gDPPipeSync(glistp++);
   gDPSetCycleType(glistp++, G_CYC_1CYCLE);
-  gSPPerspNormalize(glistp++, &perspNorm);
   gDPSetRenderMode(glistp++, G_RM_AA_OPA_SURF, G_RM_AA_OPA_SURF2);
   gSPClearGeometryMode(glistp++, 0xFFFFFFFF);
   gSPSetGeometryMode(glistp++, G_SHADE | G_SHADING_SMOOTH);
@@ -354,9 +347,6 @@ shadecube(Dynamic *dynamicp)
 
   gDPPipeSync(glistp++);
   gDPSetCycleType(glistp++, G_CYC_1CYCLE);
-
-  /* Scaling of same dimension coordinates */
-  gSPPerspNormalize(glistp++, &perspNorm);
 
   /*
    * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gdp/gDPSetRenderMode.htm

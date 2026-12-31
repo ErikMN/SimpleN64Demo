@@ -24,7 +24,6 @@ extern Dynamic gfx_dynamic[];
 extern Gfx *glistp;
 extern Gfx gfx_glist[][GFX_GLIST_LEN];
 extern u32 gfx_gtask_no;
-extern u16 *perspNorm;
 
 /* Graphics functions */
 extern void gfxRCPInit(void);
