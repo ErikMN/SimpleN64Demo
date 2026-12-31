@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <nusys.h>
-#include "main.h"
+#include "game.h"
 #include "graphic.h"
 
 static float theta;    /* The rotational angle of the model */
@@ -13,6 +13,7 @@ static float triPos_z; /* The display position-Z */
 static float roll;     /* Angle of rotation of roll (in degrees, x-axis) */
 static float pitch;    /* Angle of rotation of pitch (in degrees, y-axis) */
 static bool showSquare;
+static NUContData controller;
 
 /* Controller messages are drawn with the next completed model frame. */
 static const char *notice;
@@ -56,7 +57,7 @@ initGame(void)
 
 /* Prepare the console text for the model that has just been submitted. */
 static void
-drawHud(void)
+drawHud(bool controllerConnected)
 {
   char conbuf[20] = { 0 };
 
@@ -70,7 +71,7 @@ drawHud(void)
     nuDebConCPuts(0, heldButton);
   }
 
-  if (contPattern & 0x1) {
+  if (controllerConnected) {
     /* Change character representation positions */
     nuDebConTextPos(0, 12, 23);
     sprintf(conbuf, "triPos_x=%5.1f", triPos_x);
@@ -103,7 +104,7 @@ drawHud(void)
 
 /* Make the display list and activate the task */
 void
-makeDL(void)
+makeDL(bool controllerConnected)
 {
   static unsigned frameIndex;
   GraphicsFrame *frame = &frames[frameIndex];
@@ -157,7 +158,7 @@ makeDL(void)
   nuGfxTaskStart(
       frame->displayList, (u32)(commands - frame->displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX, NU_SC_NOSWAPBUFFER);
 
-  drawHud();
+  drawHud(controllerConnected);
 
   /* Draw the HUD and swap the color buffer once, after the model. */
   nuDebConDisp(NU_SC_SWAPBUFFER);
@@ -175,13 +176,13 @@ updateGame(void)
 
   heldButton = NULL;
 
-  nuContDataGetEx(contdata, 0);
-  const u16 buttons = contdata[0].button;
-  const u16 pressed = contdata[0].trigger;
+  nuContDataGetEx(&controller, 0);
+  const u16 buttons = controller.button;
+  const u16 pressed = controller.trigger;
 
   /* Change the model position using the analog stick. */
-  triPos_x = contdata->stick_x;
-  triPos_y = contdata->stick_y;
+  triPos_x = controller.stick_x;
+  triPos_y = controller.stick_y;
 
   /* Start reverses the direction of rotation and zoom. */
   if (pressed & START_BUTTON) {

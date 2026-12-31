@@ -1,60 +1,37 @@
-/* Main routine/Structure of game processing */
+/* Start NuSystem and coordinate model rendering and controller updates. */
 #include <nusys.h>
-#include "main.h"
+#include "game.h"
 
-/* Declaration of the prototype  */
-void retraceCallbackFunction(int);
+static bool controllerConnected;
 
-/* Declaration of the external function  */
-void initGame(void);
-void makeDL(void);
-void updateGame(void);
+static void onRetrace(u32 pendingTasks);
 
-/* The global variable  */
-NUContData contdata[1]; /* Read data of 1 controller  */
-u8 contPattern;         /* The pattern connected to the controller  */
-
-/* Main */
+/* NuSystem starts the application thread here after initializing libultra. */
 void
-mainproc(void)
+mainproc(void *unused)
 {
-  /* The initialization of graphic */
+  (void)unused;
+
   nuGfxInit();
+  controllerConnected = (nuContInit() & 1) != 0;
 
-  /* The initialization of the controller manager  */
-  contPattern = nuContInit();
-
-  /* Set special VI functions */
   osViSetSpecialFeatures(OS_VI_GAMMA_OFF | OS_VI_GAMMA_DITHER_OFF | OS_VI_DIVOT_OFF | OS_VI_DITHER_FILTER_OFF);
 
-  /* The initialization for the "game" */
   initGame();
-
-  /* Register call-back  */
-  nuGfxFuncSet((NUGfxFunc)retraceCallbackFunction);
-
-  /* The screen display is ON */
+  /* NuSystem invokes onRetrace from its graphics thread. */
+  nuGfxFuncSet(onRetrace);
   nuGfxDisplayOn();
-
-  /* Run loop */
-  /* while (1); */
 }
 
-/**
- * The callback function pendingGfx which is passed from Nusystem as the
- * argument of the callback function is the total of RCP tasks that are
- * currently processing and waiting for the process.
- */
-void
-retraceCallbackFunction(int pendingGfx)
+static void
+onRetrace(u32 pendingTasks)
 {
   /* A rendered frame queues one model task and one console task. With fewer
    * than three pending tasks, the next pair of buffers is safe to reuse.
    */
-  if (pendingGfx < 3) {
-    makeDL();
+  if (pendingTasks < 3) {
+    makeDL(controllerConnected);
   }
 
-  /* The process of game progress */
   updateGame();
 }
