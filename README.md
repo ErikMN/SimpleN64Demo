@@ -23,7 +23,9 @@ The [SDK demo example](tools/n64rom/README.md#try-an-sdk-makefile) shows how to 
 └── SimpleN64DemoNusys  // Demo using NuSystem abstraction layer
 ```
 
-<img src="img/screenshot1.png" width="400" alt="N64 demo"/>
+| libultra | NuSystem |
+| --- | --- |
+| ![libultra demo](img/libultra-demo.png) | ![NuSystem demo](img/nusys-demo.png) |
 
 Both demos read the controller in port 1 and show button messages and model coordinates on screen:
 

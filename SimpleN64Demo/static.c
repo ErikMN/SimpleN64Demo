@@ -40,7 +40,7 @@ Gfx prepare_frame_dl[] = {
   /* Finish all depth writes before changing the RDP's destination. */
   gsDPPipeSync(),
   gsDPSetColorImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, rsp_cfb),
-  gsDPSetFillColor(FILL_PAIR(GPACK_RGBA5551(64, 64, 64, 1))),
+  gsDPSetFillColor(FILL_PAIR(GPACK_RGBA5551(16, 24, 72, 1))),
   gsDPFillRectangle(0, 0, SCREEN_WD - 1, SCREEN_HT - 1),
 
   /* Return to polygon rendering after the color buffer is cleared. */

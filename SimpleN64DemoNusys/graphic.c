@@ -52,7 +52,7 @@ prepareFrame(Gfx *commands)
   /* Finish all depth writes before changing the RDP destination. */
   gDPPipeSync(commands++);
   gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WD, osVirtualToPhysical(nuGfxCfb_ptr));
-  gDPSetFillColor(commands++, FILL_PAIR(GPACK_RGBA5551(64, 64, 64, 1)));
+  gDPSetFillColor(commands++, FILL_PAIR(GPACK_RGBA5551(48, 24, 48, 1)));
   gDPFillRectangle(commands++, 0, 0, SCREEN_WD - 1, SCREEN_HT - 1);
   gDPPipeSync(commands++);
 
