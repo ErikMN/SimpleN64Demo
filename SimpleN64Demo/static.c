@@ -17,8 +17,8 @@ static Vp frame_viewport = {
 #define FILL_PAIR(pixel) (((u32)(pixel) << 16) | (u32)(pixel))
 
 /*
- * Prepare one frame before drawing the model. The caller maps CFB_SEGMENT
- * to the back buffer, so the same display list works for either buffer.
+ * Prepare one frame before drawing the model.
+ * The caller maps CFB_SEGMENT to the back buffer, so the same display list works for either buffer.
  */
 Gfx prepare_frame_dl[] = {
   gsSPViewport(&frame_viewport),
@@ -64,27 +64,31 @@ Gfx prepare_frame_dl[] = {
 /******************************************************************************/
 
 /*
- * This group of vertices, and accompanying display list, demonstrate
- * simple Gouraud triangles:
+ * Vertex layout: position (x, y, z), flag, texture coordinates (s, t), RGBA.
+ * Positions are signed 16-bit integers and texture coordinates are s10.5 fixed point.
+ * These untextured models use zero texture coordinates and an unused vertex flag.
+ * Each color component and alpha is an unsigned byte (0-255).
+ * Gouraud shading interpolates vertex colors across each triangle.
  */
 /* clang-format off */
-static Vtx shade_tri_vtx[] = {
-  { -64,  64, -5, 0, 0, 0, 0x00, 0xff, 0x00, 0xff },
-  {  64,  64, -5, 0, 0, 0, 0x00, 0x00, 0x00, 0xff },
-  {  64, -64, -5, 0, 0, 0, 0x00, 0x00, 0xff, 0xff },
-  { -64, -64, -5, 0, 0, 0, 0xff, 0x00, 0x00, 0xff },
+static const Vtx square_vertices[] = {
+  { .v = { { -64,  64,  -5 }, 0, { 0, 0 }, { 0x00, 0xff, 0x00, 0xff } } }, /* 0 */
+  { .v = { {  64,  64,  -5 }, 0, { 0, 0 }, { 0x00, 0x00, 0x00, 0xff } } }, /* 1 */
+  { .v = { {  64, -64,  -5 }, 0, { 0, 0 }, { 0x00, 0x00, 0xff, 0xff } } }, /* 2 */
+  { .v = { { -64, -64,  -5 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 3 */
 };
 /* clang-format on */
 
-Gfx shadetri_simple_dl[] = {
-  /*
-   * Setup display modes antialiased in 1 cycle
-   */
+Gfx square_dl[] = {
+  /* Draw a smooth-shaded, antialiased square using one RDP cycle per pixel. */
   gsDPPipeSync(),
   gsDPSetCycleType(G_CYC_1CYCLE),
   gsDPSetRenderMode(G_RM_AA_OPA_SURF, G_RM_AA_OPA_SURF2),
   gsSPSetGeometryMode(G_SHADE | G_SHADING_SMOOTH),
-  gsSPVertex(&(shade_tri_vtx[0]), 4, 0),
+  gsSPVertex(square_vertices, 4, 0),
+  /* Two triangles form the square.
+   * A zero flag preserves their vertex order.
+   */
   gsSP1Triangle(0, 1, 2, 0),
   gsSP1Triangle(0, 2, 3, 0),
   gsSPEndDisplayList(),
@@ -92,83 +96,61 @@ Gfx shadetri_simple_dl[] = {
 
 /******************************************************************************/
 
-/* The Vtx structure is as follows: */
-
 /*
- * typedef struct {
- *   short ob[3];        (x, y, z, signed 16-bit integer)
- *   unsigned short flag; (Currently has no meaning)
- *   short tc[2];        (Texture coordinates, s10.5)
- *   unsigned char cn[4]; (Color & alpha, 0~255, unsigned 8-bit)
- * } Vtx_t;
+ * The cube is 100 units wide, high and deep.
+ * The diagram shows the (x, y) coordinates and vertex indices of both faces.
+ * Connecting corresponding corners on the two faces forms the remaining four faces.
+ *
+ *           Front (z = 0)                    Back (z = 100)
+ *
+ *   A1 (0)             B1 (1)        A2 (4)             B2 (5)
+ *   (-50, 50)          (50, 50)      (-50, 50)          (50, 50)
+ *       +------------------+             +------------------+
+ *       |                  |             |                  |
+ *       |                  |             |                  |
+ *       +------------------+             +------------------+
+ *   (-50, -50)         (50, -50)     (-50, -50)         (50, -50)
+ *   D1 (3)             C1 (2)        D2 (7)             C2 (6)
  */
-
-/* Cube dimensions */
-const short x = 50;
-const short y = 50;
-const short z1 = 0;
-const short z2 = 100;
-const unsigned short f = 0;
-const unsigned short tcx = 0;
-const unsigned short tcy = 0;
-const unsigned char alpha1 = 0xff;
-
-/* The triangle surface flags */
-const s32 f0 = 0;
-const s32 f1 = 0;
-
-/*
- *  A(-x,y)        B(x,y)
- *  |--------------|
- *  |              |
- *  |              |
- *  |              |
- *  |              |
- *  |--------------|
- *  D(-x,-y)       C(x,-y)
- */
-
-/* x,y,z, flag, tc,tc, r,g,b, alpha */
 /* clang-format off */
-static Vtx shade_cube_vtx[] = {
+static const Vtx cube_vertices[] = {
   /* Front face: */
-  { -x,  y, z1, f, tcx, tcy, 0x00, 0xff, 0x00, alpha1 }, /* 0 A1 (-x,  y,  z1) */
-  {  x,  y, z1, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 1 B1 ( x,  y,  z1) */
-  {  x, -y, z1, f, tcx, tcy, 0x00, 0x00, 0xff, alpha1 }, /* 2 C1 ( x, -y,  z1) */
-  { -x, -y, z1, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 3 D1 (-x, -y,  z1) */
+  { .v = { { -50,  50,   0 }, 0, { 0, 0 }, { 0x00, 0xff, 0x00, 0xff } } }, /* 0 A1 */
+  { .v = { {  50,  50,   0 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 1 B1 */
+  { .v = { {  50, -50,   0 }, 0, { 0, 0 }, { 0x00, 0x00, 0xff, 0xff } } }, /* 2 C1 */
+  { .v = { { -50, -50,   0 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 3 D1 */
   /* Back face: */
-  { -x,  y, z2, f, tcx, tcy, 0x00, 0xff, 0x00, alpha1 }, /* 4 A2 (-x,  y,  z2) */
-  {  x,  y, z2, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 5 B2 ( x,  y,  z2) */
-  {  x, -y, z2, f, tcx, tcy, 0x00, 0x00, 0xff, alpha1 }, /* 6 C2 ( x, -y,  z2) */
-  { -x, -y, z2, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 7 D2 (-x, -y,  z2) */
+  { .v = { { -50,  50, 100 }, 0, { 0, 0 }, { 0x00, 0xff, 0x00, 0xff } } }, /* 4 A2 */
+  { .v = { {  50,  50, 100 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 5 B2 */
+  { .v = { {  50, -50, 100 }, 0, { 0, 0 }, { 0x00, 0x00, 0xff, 0xff } } }, /* 6 C2 */
+  { .v = { { -50, -50, 100 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 7 D2 */
 };
 /* clang-format on */
 
-/* shaded triangle display list */
-Gfx shade_cube_dl[] = {
-
-  /* Setup display modes antialiased in 1 cycle */
+/* Draw the cube with smooth shading, antialiasing and depth testing. */
+Gfx cube_dl[] = {
   gsDPPipeSync(),
   gsDPSetCycleType(G_CYC_1CYCLE),
   gsDPSetRenderMode(G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2),
   gsSPSetGeometryMode(G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH),
 
-  gsSPVertex(shade_cube_vtx, 8, 0),
+  gsSPVertex(cube_vertices, 8, 0),
 
+  /* Each face consists of two triangles, with zero flags preserving vertex order. */
   /* Front */
-  gsSP2Triangles(0, 1, 2, f0, 0, 3, 2, f1), /* A1, B1, C1 + A1, D1, C1 */
+  gsSP2Triangles(0, 1, 2, 0, 0, 3, 2, 0), /* A1, B1, C1 + A1, D1, C1 */
   /* Back */
-  gsSP2Triangles(4, 5, 6, f0, 4, 7, 6, f1), /* A2, B2, C2 + A2, D2, C2 */
+  gsSP2Triangles(4, 5, 6, 0, 4, 7, 6, 0), /* A2, B2, C2 + A2, D2, C2 */
 
-  /* Side1 (left) */
-  gsSP2Triangles(0, 4, 7, f0, 0, 3, 7, f1), /* A1, A2, D2 + A1, D1, D2 */
-  /* Side2 (right) */
-  gsSP2Triangles(1, 5, 6, f0, 1, 2, 6, f1), /* B1, B2, C2 + B1, C1, C2 */
+  /* Left */
+  gsSP2Triangles(0, 4, 7, 0, 0, 3, 7, 0), /* A1, A2, D2 + A1, D1, D2 */
+  /* Right */
+  gsSP2Triangles(1, 5, 6, 0, 1, 2, 6, 0), /* B1, B2, C2 + B1, C1, C2 */
 
   /* Top */
-  gsSP2Triangles(4, 5, 1, f0, 4, 0, 1, f1), /* A2, B2, B1 + A2, A1, B1 */
+  gsSP2Triangles(4, 5, 1, 0, 4, 0, 1, 0), /* A2, B2, B1 + A2, A1, B1 */
   /* Bottom */
-  gsSP2Triangles(7, 6, 2, f0, 7, 3, 2, f1), /* D2, C2, C1 + D2, D1, C1 */
+  gsSP2Triangles(7, 6, 2, 0, 7, 3, 2, 0), /* D2, C2, C1 + D2, D1, C1 */
 
   gsSPEndDisplayList(),
 };

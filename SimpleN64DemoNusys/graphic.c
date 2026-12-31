@@ -31,6 +31,8 @@ static Gfx setup_rspstate[] = {
 /* Fill mode writes two 16-bit pixels per 32-bit word. */
 #define FILL_PAIR(pixel) (((u32)(pixel) << 16) | (u32)(pixel))
 
+/******************************************************************************/
+
 Gfx *
 prepareFrame(Gfx *commands)
 {

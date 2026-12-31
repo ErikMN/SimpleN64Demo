@@ -2,7 +2,7 @@
 #ifndef SIMPLE_N64_DEMO_NUSYS_GRAPHIC_H
 #define SIMPLE_N64_DEMO_NUSYS_GRAPHIC_H
 
-#include <ultra64.h>
+#include <PR/gbi.h>
 
 #define SCREEN_HT 240
 #define SCREEN_WD 320

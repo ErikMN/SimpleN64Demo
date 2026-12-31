@@ -1,7 +1,7 @@
 #ifndef SIMPLE_N64_DEMO_HUD_H
 #define SIMPLE_N64_DEMO_HUD_H
 
-#include <ultra64.h>
+#include <PR/ultratypes.h>
 
 typedef struct {
   float x, y, z;

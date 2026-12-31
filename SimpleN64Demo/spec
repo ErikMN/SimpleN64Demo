@@ -1,7 +1,13 @@
+/*
+ * ROM layout for the libultra demo.
+ * The program manages its own graphics buffers and loads model data from ROM into RAM.
+ */
 #include "static.h"
 
 /*
- * ROM spec file
+ * The BOOT segment contains the program, libultra and RSP microcode.
+ * The ROM startup code sets up the boot stack and jumps to boot().
+ * Both XBUS and FIFO versions of F3DEX2 are included so the demo can select either.
  */
 beginseg
 	name "code"
@@ -14,6 +20,7 @@ beginseg
 	include "$(ROOT)/usr/lib/PR/gspF3DEX2.fifo.o"
 endseg
 
+/* Reserve a 320 x 240 depth buffer in RAM at a fixed address. */
 beginseg
 	name "zbuffer"
 	flags OBJECT
@@ -21,6 +28,7 @@ beginseg
 	include "zbuffer.o"
 endseg
 
+/* Reserve two 320 x 240 16-bit color buffers for double buffering. */
 beginseg
 	name "cfb"
 	flags OBJECT
@@ -28,6 +36,11 @@ beginseg
 	include "cfb.o"
 endseg
 
+/*
+ * Link the model vertices and display lists at RSP segment 1.
+ * loadGraphicsData() copies these bytes from ROM to RAM after the code segment.
+ * The frame display list maps the segment number to that RAM address.
+ */
 beginseg
 	name "static"
 	flags OBJECT
@@ -35,6 +48,10 @@ beginseg
 	include "static.o"
 endseg
 
+/*
+ * Reserve a symbolic color buffer address in RSP segment 2.
+ * Each frame maps this segment to the actual color buffer, not a separate allocation.
+ */
 beginseg
 	name "rsp_cfb"
 	flags OBJECT
@@ -42,6 +59,7 @@ beginseg
 	include "rsp_cfb.o"
 endseg
 
+/* Link all segments into one executable and ROM. */
 beginwave
 	name "SimpleN64Demo"
 	include "code"

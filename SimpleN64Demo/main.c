@@ -51,7 +51,11 @@ static bool drawSquare;
 /* Select FIFO microcode instead of direct RSP-to-RDP (XBUS) output. */
 static const bool useFifo = false;
 
-/* Entry point selected by spec. No thread is running yet. */
+/******************************************************************************/
+
+/* Entry point selected by spec.
+ * No thread is running yet.
+ */
 void
 boot(void)
 {
@@ -110,6 +114,8 @@ loadGraphicsData(OSPiHandle *cartridge)
   return destination;
 }
 
+/******************************************************************************/
+
 static float
 wrapAngle(float angle)
 {
@@ -130,7 +136,9 @@ updateControls(const OSContPad *pad)
   static int noticeFrames;
   const char *newNotice = NULL;
   u16 buttons = pad->button;
-  /* Start and C-down act once per press. The other actions repeat while held. */
+  /* Start and C-down act once per press.
+   * The other actions repeat while held.
+   */
   u16 pressed = buttons & ~lastButtons;
   lastButtons = buttons;
 
@@ -185,6 +193,8 @@ updateControls(const OSContPad *pad)
   return notice;
 }
 
+/******************************************************************************/
+
 /* Build a display list and return its size in bytes for the RSP task. */
 static u32
 buildDisplayList(const char *staticSegment, u16 *framebuffer)
@@ -215,13 +225,15 @@ buildDisplayList(const char *staticSegment, u16 *framebuffer)
   gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.modeling), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
   gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.roll), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
   gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&frame.pitch), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-  gSPDisplayList(commands++, drawSquare ? shadetri_simple_dl : shade_cube_dl);
+  gSPDisplayList(commands++, drawSquare ? square_dl : cube_dl);
 
   gDPFullSync(commands++);
   gSPEndDisplayList(commands++);
 
   return (u32)((commands - frame.displayList) * sizeof(Gfx));
 }
+
+/******************************************************************************/
 
 /* Poll the controller, render one frame, and present it at vertical retrace. */
 static void

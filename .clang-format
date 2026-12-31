@@ -13,6 +13,7 @@ ExperimentalAutoDetectBinPacking: false
 IndentWidth: 2
 MaxEmptyLinesToKeep: 1
 PointerAlignment: Right
+ReflowComments: false
 SortIncludes: false
 SpacesInContainerLiterals: false
 UseTab: Never

@@ -1,3 +1,4 @@
+#include <ultra64.h>
 #include "hud.h"
 #include "static.h"
 
@@ -6,7 +7,9 @@
 #define GLYPH_HEIGHT 7
 #define TEXT_COLOR GPACK_RGBA5551(255, 255, 255, 1)
 
-/* Each byte describes one row of a glyph. Unused characters are blank. */
+/* Each byte describes one row of a glyph.
+ * Unused characters are blank.
+ */
 /* clang-format off */
 static const u8 glyphs[128][GLYPH_HEIGHT] = {
   ['!'] = { 0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04 },
@@ -61,6 +64,8 @@ static const u8 glyphs[128][GLYPH_HEIGHT] = {
 };
 /* clang-format on */
 
+/******************************************************************************/
+
 static void
 drawText(volatile u16 *framebuffer, int column, int row, const char *text)
 {
@@ -77,10 +82,14 @@ drawText(volatile u16 *framebuffer, int column, int row, const char *text)
   }
 }
 
+/******************************************************************************/
+
 static const char *
 heldButton(u16 buttons)
 {
-  /* NuSystem shows one held-button message. Later actions take precedence. */
+  /* NuSystem shows one held-button message.
+   * Later actions take precedence.
+   */
   if (buttons & Z_TRIG) {
     return "Z button hold";
   }
@@ -103,8 +112,8 @@ void
 drawHud(u16 *framebuffer, const HudState *state)
 {
   /*
-   * The RDP has finished this buffer. Write through the uncached address so the
-   * video hardware sees the text without a cache writeback over the rendered scene.
+   * The RDP has finished this buffer.
+   * Write through the uncached address so video hardware sees the text without a cache writeback over the scene.
    */
   volatile u16 *pixels = OS_PHYSICAL_TO_K1(OS_K0_TO_PHYSICAL(framebuffer));
   if (!state->connected) {

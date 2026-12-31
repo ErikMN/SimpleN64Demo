@@ -1,7 +1,6 @@
 /* Create DL/Display processing and game processing */
 /* https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/n64man.htm */
 #include <assert.h>
-#include <stdbool.h>
 #include <nusys.h>
 #include "game.h"
 #include "graphic.h"
@@ -39,7 +38,7 @@ static Gfx *drawSquare(Gfx *commands);
 static Gfx *drawCube(Gfx *commands);
 
 #ifndef ARRAY_SIZE
-#define ARRAY_SIZE(x) (sizeof(x) / sizeof(0 [x]))
+#define ARRAY_SIZE(array) (sizeof(array) / sizeof((array)[0]))
 #endif
 
 /* The initialization of the "game" */
@@ -54,6 +53,8 @@ initGame(void)
   pitch = 0.0;
   showSquare = false;
 }
+
+/******************************************************************************/
 
 /* Prepare the console text for the model that has just been submitted. */
 static void
@@ -163,6 +164,8 @@ makeDL(bool controllerConnected)
   frameIndex ^= 1;
 }
 
+/******************************************************************************/
+
 /* The game progressing process */
 void
 updateGame(void)
@@ -260,13 +263,21 @@ updateGame(void)
   }
 }
 
-/* The vertex coordinate */
+/******************************************************************************/
+
+/*
+ * Vertex layout: position (x, y, z), flag, texture coordinates (s, t), RGBA.
+ * Positions are signed 16-bit integers and texture coordinates are s10.5 fixed point.
+ * These untextured models use zero texture coordinates and an unused vertex flag.
+ * Each color component and alpha is an unsigned byte (0-255).
+ * Gouraud shading interpolates vertex colors across each triangle.
+ */
 /* clang-format off */
-static Vtx shade_vtx[] =  {
-  { -64,  64, -5, 0, 0, 0, 0x00, 0xff, 0x00, 0xff },
-  {  64,  64, -5, 0, 0, 0, 0xff, 0x00, 0x00, 0xff },
-  {  64, -64, -5, 0, 0, 0, 0x00, 0x00, 0xff, 0xff },
-  { -64, -64, -5, 0, 0, 0, 0xff, 0x00, 0x00, 0xff },
+static const Vtx squareVertices[] = {
+  { .v = { { -64,  64,  -5 }, 0, { 0, 0 }, { 0x00, 0xff, 0x00, 0xff } } }, /* 0 */
+  { .v = { {  64,  64,  -5 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 1 */
+  { .v = { {  64, -64,  -5 }, 0, { 0, 0 }, { 0x00, 0x00, 0xff, 0xff } } }, /* 2 */
+  { .v = { { -64, -64,  -5 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 3 */
 };
 /* clang-format on */
 
@@ -274,7 +285,7 @@ static Vtx shade_vtx[] =  {
 static Gfx *
 drawSquare(Gfx *commands)
 {
-  gSPVertex(commands++, shade_vtx, ARRAY_SIZE(shade_vtx), 0);
+  gSPVertex(commands++, squareVertices, ARRAY_SIZE(squareVertices), 0);
 
   gDPPipeSync(commands++);
   gDPSetCycleType(commands++, G_CYC_1CYCLE);
@@ -282,62 +293,56 @@ drawSquare(Gfx *commands)
   gSPClearGeometryMode(commands++, 0xFFFFFFFF);
   gSPSetGeometryMode(commands++, G_SHADE | G_SHADING_SMOOTH);
 
-  /* The triangle surface flags */
-  s32 f0 = 0;
-  s32 f1 = 0;
-
-  gSP2Triangles(commands++, 0, 1, 2, f0, 0, 2, 3, f1);
+  /* Two triangles form the square.
+   * A zero flag preserves their vertex order.
+   */
+  gSP2Triangles(commands++, 0, 1, 2, 0, 0, 2, 3, 0);
 
   return commands;
 }
 
-/* Cube dimensions */
-const short x = 50;
-const short y = 50;
-const short z1 = 0;
-const short z2 = 100;
-const unsigned short f = 0;
-const unsigned short tcx = 0;
-const unsigned short tcy = 0;
-const unsigned char alpha1 = 0xff;
+/******************************************************************************/
 
 /*
- *  A(-x,y)        B(x,y)
- *  |--------------|
- *  |              |
- *  |              |
- *  |              |
- *  |              |
- *  |--------------|
- *  D(-x,-y)       C(x,-y)
+ * The cube is 100 units wide, high and deep.
+ * The diagram shows the (x, y) coordinates and vertex indices of both faces.
+ * Connecting corresponding corners on the two faces forms the remaining four faces.
+ *
+ *           Front (z = 0)                    Back (z = 100)
+ *
+ *   A1 (0)             B1 (1)        A2 (4)             B2 (5)
+ *   (-50, 50)          (50, 50)      (-50, 50)          (50, 50)
+ *       +------------------+             +------------------+
+ *       |                  |             |                  |
+ *       |                  |             |                  |
+ *       +------------------+             +------------------+
+ *   (-50, -50)         (50, -50)     (-50, -50)         (50, -50)
+ *   D1 (3)             C1 (2)        D2 (7)             C2 (6)
  */
-
-/* The vertex coordinate */
-/* x,y,z, flag, tc,tc, r,g,b, alpha */
 /* clang-format off */
-static Vtx shade_cube_vtx[] = {
+static const Vtx cubeVertices[] = {
   /* Front face: */
-  { -x,  y, z1, f, tcx, tcy, 0x00, 0xff, 0x00, alpha1 }, /* 0 A1 (-x,  y,  z1) */
-  {  x,  y, z1, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 1 B1 ( x,  y,  z1) */
-  {  x, -y, z1, f, tcx, tcy, 0x00, 0x00, 0xff, alpha1 }, /* 2 C1 ( x, -y,  z1) */
-  { -x, -y, z1, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 3 D1 (-x, -y,  z1) */
+  { .v = { { -50,  50,   0 }, 0, { 0, 0 }, { 0x00, 0xff, 0x00, 0xff } } }, /* 0 A1 */
+  { .v = { {  50,  50,   0 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 1 B1 */
+  { .v = { {  50, -50,   0 }, 0, { 0, 0 }, { 0x00, 0x00, 0xff, 0xff } } }, /* 2 C1 */
+  { .v = { { -50, -50,   0 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 3 D1 */
   /* Back face: */
-  { -x,  y, z2, f, tcx, tcy, 0x00, 0xff, 0x00, alpha1 }, /* 4 A2 (-x,  y,  z2) */
-  {  x,  y, z2, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 5 B2 ( x,  y,  z2) */
-  {  x, -y, z2, f, tcx, tcy, 0x00, 0x00, 0xff, alpha1 }, /* 6 C2 ( x, -y,  z2) */
-  { -x, -y, z2, f, tcx, tcy, 0xff, 0x00, 0x00, alpha1 }, /* 7 D2 (-x, -y,  z2) */
+  { .v = { { -50,  50, 100 }, 0, { 0, 0 }, { 0x00, 0xff, 0x00, 0xff } } }, /* 4 A2 */
+  { .v = { {  50,  50, 100 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 5 B2 */
+  { .v = { {  50, -50, 100 }, 0, { 0, 0 }, { 0x00, 0x00, 0xff, 0xff } } }, /* 6 C2 */
+  { .v = { { -50, -50, 100 }, 0, { 0, 0 }, { 0xff, 0x00, 0x00, 0xff } } }, /* 7 D2 */
 };
 /* clang-format on */
 
-/* Draw a cube */
+/* Draw the cube with smooth shading, antialiasing and depth testing. */
 static Gfx *
 drawCube(Gfx *commands)
 {
   /*
-   * Loads into the RSP vertex buffer the vertices that will be used by the gSPXTriangle commands that generates
-   * polygons. https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPVertex.htm
+   * Load the vertices into the RSP vertex buffer for the triangle commands.
+   * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSPVertex.htm
    */
-  gSPVertex(commands++, shade_cube_vtx, ARRAY_SIZE(shade_cube_vtx), 0);
+  gSPVertex(commands++, cubeVertices, ARRAY_SIZE(cubeVertices), 0);
 
   gDPPipeSync(commands++);
   gDPSetCycleType(commands++, G_CYC_1CYCLE);
@@ -353,27 +358,24 @@ drawCube(Gfx *commands)
 
   /*
    * https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/gsp/gSP2Triangles.htm
-   * gfx *gdl, v00, v01, v02, flag0, v10, v11, v12, flag1
+   * Gfx *gdl, v00, v01, v02, flag0, v10, v11, v12, flag1
    */
 
-  /* The triangle surface flags */
-  s32 f0 = 0;
-  s32 f1 = 0;
+  /* Each face consists of two triangles, with zero flags preserving vertex order. */
+  /* Front:  A1, B1, C1 + A1, D1, C1 */
+  gSP2Triangles(commands++, 0, 1, 2, 0, 0, 3, 2, 0);
+  /* Back:   A2, B2, C2 + A2, D2, C2 */
+  gSP2Triangles(commands++, 4, 5, 6, 0, 4, 7, 6, 0);
 
-  /* Front                A1, B1, C1 + A1, D1, C1 */
-  gSP2Triangles(commands++, 0, 1, 2, f0, 0, 3, 2, f1);
-  /* Back                 A2, B2, C2 + A2, D2, C2 */
-  gSP2Triangles(commands++, 4, 5, 6, f0, 4, 7, 6, f1);
+  /* Left:   A1, A2, D2 + A1, D1, D2 */
+  gSP2Triangles(commands++, 0, 4, 7, 0, 0, 3, 7, 0);
+  /* Right:  B1, B2, C2 + B1, C1, C2 */
+  gSP2Triangles(commands++, 1, 5, 6, 0, 1, 2, 6, 0);
 
-  /* Side1 (left)         A1, A2, D2 + A1, D1, D2 */
-  gSP2Triangles(commands++, 0, 4, 7, f0, 0, 3, 7, f1);
-  /* Side2 (right)        B1, B2, C2 + B1, C1, C2 */
-  gSP2Triangles(commands++, 1, 5, 6, f0, 1, 2, 6, f1);
-
-  /* Top                  A2, B2, B1 + A2, A1, B1 */
-  gSP2Triangles(commands++, 4, 5, 1, f0, 4, 0, 1, f1);
-  /* Bottom               D2, C2, C1 + D2, D1, C1 */
-  gSP2Triangles(commands++, 7, 6, 2, f0, 7, 3, 2, f1);
+  /* Top:    A2, B2, B1 + A2, A1, B1 */
+  gSP2Triangles(commands++, 4, 5, 1, 0, 4, 0, 1, 0);
+  /* Bottom: D2, C2, C1 + D2, D1, C1 */
+  gSP2Triangles(commands++, 7, 6, 2, 0, 7, 3, 2, 0);
 
   return commands;
 }

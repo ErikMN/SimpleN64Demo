@@ -14,12 +14,17 @@
 /* The spec preprocessor needs the constants above, not the C declarations below. */
 #ifdef _LANGUAGE_C
 
+#include <PR/ultratypes.h>
+#include <PR/gbi.h>
+
 /* Display lists stored in the static ROM segment. */
 extern Gfx prepare_frame_dl[];
-extern Gfx shade_cube_dl[];
-extern Gfx shadetri_simple_dl[];
+extern Gfx cube_dl[];
+extern Gfx square_dl[];
 
-/* RSP scratch buffers. RDP_OUTPUT_LEN is a count of 64-bit words. */
+/* RSP scratch buffers.
+ * RDP_OUTPUT_LEN is a count of 64-bit words.
+ */
 #define RDP_OUTPUT_LEN (4096 * 16)
 extern u64 dram_stack[];
 extern u64 rdp_output[];

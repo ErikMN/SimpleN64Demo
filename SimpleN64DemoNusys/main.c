@@ -26,8 +26,8 @@ mainproc(void *unused)
 static void
 onRetrace(u32 pendingTasks)
 {
-  /* A rendered frame queues one model task and one console task. With fewer
-   * than three pending tasks, the next pair of buffers is safe to reuse.
+  /* A rendered frame queues one model task and one console task.
+   * With fewer than three pending tasks, the next pair of buffers is safe to reuse.
    */
   if (pendingTasks < 3) {
     makeDL(controllerConnected);
