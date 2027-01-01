@@ -9,6 +9,8 @@
 #define RUN_FRAME_COUNT 3
 #define FRAME_COUNT (1 + RUN_FRAME_COUNT)
 #define RUN_FRAME_DISTANCE 18.0F
+#define STAND_FRAME 1
+#define SIT_DELAY 1.0F
 
 /* The size of Todde in world centimeters. */
 #define TODDE_SIZE 75.0F
@@ -35,6 +37,7 @@ static Gfx spriteCommands[FRAME_COUNT][48];
 /* Frame zero is the sitting pose, followed by the three running poses. */
 static unsigned animationFrame;
 static f32 runDistance;
+static f32 idleSeconds;
 static bool facingLeft;
 
 /******************************************************************************/
@@ -139,18 +142,33 @@ initTodde(void)
   }
 }
 
+/* Return to the original sitting pose at the beginning or end of a round. */
+void
+resetToddeAnimation(void)
+{
+  animationFrame = 0;
+  runDistance = 0.0F;
+  idleSeconds = 0.0F;
+  facingLeft = false;
+}
+
 /* Advance the running poses according to the actual distance moved, rather than the frame rate.
- * Return to the sitting pose when Todde stops, including when a collision prevents movement.
+ * When Todde stops, keep him standing for a moment before he sits down.
  */
 void
-updateToddeAnimation(f32 right, f32 forward)
+updateToddeAnimation(f32 right, f32 forward, f32 seconds)
 {
   const f32 distance = sqrtf(right * right + forward * forward);
   if (distance == 0.0F) {
-    animationFrame = 0;
     runDistance = 0.0F;
+    if (animationFrame != 0) {
+      idleSeconds += seconds;
+      animationFrame = idleSeconds >= SIT_DELAY ? 0 : STAND_FRAME;
+    }
     return;
   }
+
+  idleSeconds = 0.0F;
 
   /* Keep the last left or right facing direction when moving straight into or out of the screen. */
   if (right < -0.01F) {
@@ -160,12 +178,12 @@ updateToddeAnimation(f32 right, f32 forward)
   }
 
   if (animationFrame == 0) {
-    animationFrame = 1;
+    animationFrame = STAND_FRAME;
   }
   runDistance += distance;
   while (runDistance >= RUN_FRAME_DISTANCE) {
     runDistance -= RUN_FRAME_DISTANCE;
-    animationFrame = animationFrame == RUN_FRAME_COUNT ? 1 : animationFrame + 1;
+    animationFrame = animationFrame == RUN_FRAME_COUNT ? STAND_FRAME : animationFrame + 1;
   }
 }
 

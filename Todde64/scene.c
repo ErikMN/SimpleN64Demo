@@ -367,7 +367,7 @@ moveTodde(s8 stickX, s8 stickY, f32 seconds)
   const f32 length = sqrtf(x * x + y * y);
 
   if (length <= STICK_DEADZONE) {
-    updateToddeAnimation(0.0F, 0.0F);
+    updateToddeAnimation(0.0F, 0.0F, seconds);
     return;
   }
 
@@ -401,7 +401,8 @@ moveTodde(s8 stickX, s8 stickY, f32 seconds)
   /* Animate the movement that actually happened after resolving collisions. */
   const f32 movedX = toddeX - previousX;
   const f32 movedZ = toddeZ - previousZ;
-  updateToddeAnimation(movedX * camera[0][0] + movedZ * camera[2][0], movedX * camera[2][0] - movedZ * camera[0][0]);
+  updateToddeAnimation(
+      movedX * camera[0][0] + movedZ * camera[2][0], movedX * camera[2][0] - movedZ * camera[0][0], seconds);
 }
 
 /******************************************************************************/
@@ -414,7 +415,7 @@ startRound(void)
   toddeZ = TODDE_START_Z;
   score = 0;
   remainingTime = ROUND_DURATION;
-  updateToddeAnimation(0.0F, 0.0F);
+  resetToddeAnimation();
   initLaser();
   roundState = ROUND_PLAYING;
 }
@@ -430,7 +431,7 @@ updateRound(s8 stickX, s8 stickY, u64 elapsed, f32 seconds)
   if (elapsed >= remainingTime) {
     remainingTime = 0;
     roundState = ROUND_OVER;
-    updateToddeAnimation(0.0F, 0.0F);
+    resetToddeAnimation();
     return;
   }
 

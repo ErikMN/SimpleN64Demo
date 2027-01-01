@@ -5,7 +5,8 @@
 #include <ultra64.h>
 
 void initTodde(void);
-void updateToddeAnimation(f32 right, f32 forward);
+void resetToddeAnimation(void);
+void updateToddeAnimation(f32 right, f32 forward, f32 seconds);
 Gfx *drawTodde(Gfx *commands, const f32 camera[4][4], f32 x, f32 z);
 
 #endif
