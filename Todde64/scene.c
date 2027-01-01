@@ -11,6 +11,9 @@
 #define FLOOR_DEPTH (TILE_DEPTH * TILE_ROWS)
 #define GROUT 2
 
+#define FLOOR_TEXTURE_WIDTH 64
+#define FLOOR_TEXTURE_HEIGHT 32
+
 #define WALL_HEIGHT 220
 #define DOOR_HEIGHT 200
 #define DOOR_BACK 50
@@ -24,7 +27,17 @@
 #define MAX_QUADS (1 + TILE_ROWS * (TILE_COLUMNS + 1))
 
 static Vtx floorVertices[MAX_QUADS][4];
-static Gfx floorCommands[MAX_QUADS * 2 + 1];
+/* Allow space for texture loading, pipeline state changes and the end command. */
+static Gfx floorCommands[MAX_QUADS * 2 + 32];
+
+/* A 64 x 32 RGBA16 texture occupies the entire 4 KiB of RDP texture memory. */
+static const u16 floorTexture[] __attribute__((aligned(8))) = {
+#include "assets/floor-tile.inc"
+};
+
+_Static_assert(sizeof(floorTexture) == FLOOR_TEXTURE_WIDTH * FLOOR_TEXTURE_HEIGHT * sizeof(u16),
+               "Floor texture dimensions do not match its pixel data");
+
 /* Two walls enclose the rear of the kitchen, leaving the camera side open.
  * The left wall has a doorway made by leaving a gap between three rectangles.
  * Give each wall a slightly different color to make the corner visible.
@@ -102,6 +115,26 @@ drawQuad(Gfx *commands, Vtx vertices[4])
   return commands;
 }
 
+/* Texture coordinates are stored in units of 1/32 of a texel.
+ * Preserve the scale of the texture on the cropped tiles at the room edges.
+ */
+static void
+setTileTextureCoordinates(Vtx vertices[4], int tileStart)
+{
+  const int width = TILE_WIDTH - 2 * GROUT;
+  const int textureWidth = (FLOOR_TEXTURE_WIDTH - 1) * 32;
+  const s16 left = (vertices[0].v.ob[0] - tileStart - GROUT) * textureWidth / width;
+  const s16 right = (vertices[1].v.ob[0] - tileStart - GROUT) * textureWidth / width;
+  const s16 bottom = (FLOOR_TEXTURE_HEIGHT - 1) * 32;
+
+  vertices[0].v.tc[0] = left;
+  vertices[1].v.tc[0] = right;
+  vertices[2].v.tc[0] = right;
+  vertices[2].v.tc[1] = bottom;
+  vertices[3].v.tc[0] = left;
+  vertices[3].v.tc[1] = bottom;
+}
+
 /* Build the static floor once, with half-tile offsets on alternating rows.
  * Trim the end tiles so that the floor has straight edges.
  */
@@ -115,8 +148,31 @@ buildFloor(void)
   Gfx *commands = floorCommands;
 
   /* A slightly lower plane shows through the gaps between tiles as grout. */
-  setQuad(floorVertices[quad], left, right, back, ROOM_FRONT, -2, 77);
+  setQuad(floorVertices[quad], left, right, back, ROOM_FRONT, -2, 130);
   commands = drawQuad(commands, floorVertices[quad++]);
+
+  /* Load one stone texture into TMEM and reuse it for every tile in the floor. */
+  gDPPipeSync(commands++);
+  gDPSetCombineMode(commands++, G_CC_MODULATERGB, G_CC_MODULATERGB);
+  gDPSetTextureFilter(commands++, G_TF_BILERP);
+  gDPSetTextureConvert(commands++, G_TC_FILT);
+  gDPSetTexturePersp(commands++, G_TP_PERSP);
+  gDPSetTextureLUT(commands++, G_TT_NONE);
+  gDPSetTextureLOD(commands++, G_TL_TILE);
+  gSPTexture(commands++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
+  gDPLoadTextureBlock(commands++,
+                      OS_K0_TO_PHYSICAL(floorTexture),
+                      G_IM_FMT_RGBA,
+                      G_IM_SIZ_16b,
+                      FLOOR_TEXTURE_WIDTH,
+                      FLOOR_TEXTURE_HEIGHT,
+                      0,
+                      G_TX_CLAMP,
+                      G_TX_CLAMP,
+                      6,
+                      5,
+                      G_TX_NOLOD,
+                      G_TX_NOLOD);
 
   for (int row = 0; row < TILE_ROWS; ++row) {
     const int z = back + row * TILE_DEPTH;
@@ -126,12 +182,17 @@ buildFloor(void)
     for (int x = left - offset; x < right; x += TILE_WIDTH) {
       const int tileLeft = x < left ? left : x;
       const int tileRight = x + TILE_WIDTH > right ? right : x + TILE_WIDTH;
-      const u8 shade = 118 + (row * 17 + column * 13) % 35;
+      const u8 shade = 215 + (row * 17 + column * 13) % 41;
       setQuad(floorVertices[quad], tileLeft + GROUT, tileRight - GROUT, z + GROUT, z + TILE_DEPTH - GROUT, 0, shade);
+      setTileTextureCoordinates(floorVertices[quad], x);
       commands = drawQuad(commands, floorVertices[quad++]);
       ++column;
     }
   }
+  /* The walls and furniture use vertex colors rather than the floor texture. */
+  gDPPipeSync(commands++);
+  gSPTexture(commands++, 0, 0, 0, 0, G_OFF);
+  gDPSetCombineMode(commands++, G_CC_SHADE, G_CC_SHADE);
   gSPEndDisplayList(commands++);
 }
 
