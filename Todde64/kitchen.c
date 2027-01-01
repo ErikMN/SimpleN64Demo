@@ -10,7 +10,7 @@ typedef struct {
   u8 shade;
 } Box;
 
-/* Place furniture along the rear wall of the room.
+/* Place furniture within the kitchen.
  * Each row contains X, Y, Z, width, height, depth and shade.
  */
 static const Box furniture[] = {
@@ -93,6 +93,21 @@ static const Box furniture[] = {
   { 221, 5, -104, 63, 191, 6, 192 },
   { 211, 72, -98, 4, 72, 4, 100 },
   { 224, 72, -98, 4, 72, 4, 100 },
+
+  /* Kitchen island with a recessed plinth, white body and dark worktop.
+   * Leave an aisle between the island and the rear cabinets.
+   */
+  { 105, 0, 45, 136, 10, 62, 72 },
+  { 100, 10, 40, 146, 76, 72, 218 },
+  { 96, 86, 36, 154, 4, 82, 54 },
+
+  /* Three island cabinet doors and handles along the front. */
+  { 102, 12, 112, 46, 72, 4, 234 },
+  { 150, 12, 112, 46, 72, 4, 234 },
+  { 198, 12, 112, 46, 72, 4, 234 },
+  { 113, 76, 116, 24, 3, 3, 110 },
+  { 161, 76, 116, 24, 3, 3, 110 },
+  { 209, 76, 116, 24, 3, 3, 110 },
 };
 
 #define BOX_COUNT (sizeof(furniture) / sizeof(furniture[0]))
