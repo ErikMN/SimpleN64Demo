@@ -4,6 +4,7 @@
 `todde-idle.png` is a 64 x 64 transparent sprite generated from photos of Todde.
 `todde-run.png` contains three 64 x 64 running poses stacked vertically.
 `todde-sit.png` contains two 64 x 64 intermediate sitting poses stacked vertically.
+`todde-directions.png` contains three front and three rear running poses, stacked vertically.
 The corresponding `.inc` files contain N64 RGBA5551 pixels and are included in the ROM build.
 
 To regenerate the pixel data from this directory (requires Python and Pillow):
@@ -14,4 +15,5 @@ python3 texture-to-rgba16.py oak-floor.png oak-floor.inc
 python3 texture-to-rgba16.py todde-idle.png todde-idle.inc
 python3 texture-to-rgba16.py todde-run.png todde-run.inc
 python3 texture-to-rgba16.py todde-sit.png todde-sit.inc
+python3 texture-to-rgba16.py todde-directions.png todde-directions.inc
 ```

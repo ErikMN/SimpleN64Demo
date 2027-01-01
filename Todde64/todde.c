@@ -9,7 +9,9 @@
 #define RUN_FRAME_COUNT 3
 #define SIT_FRAME_COUNT 2
 #define SIT_FIRST_FRAME (1 + RUN_FRAME_COUNT)
-#define FRAME_COUNT (SIT_FIRST_FRAME + SIT_FRAME_COUNT)
+#define FRONT_FIRST_FRAME (SIT_FIRST_FRAME + SIT_FRAME_COUNT)
+#define BACK_FIRST_FRAME (FRONT_FIRST_FRAME + RUN_FRAME_COUNT)
+#define FRAME_COUNT (BACK_FIRST_FRAME + RUN_FRAME_COUNT)
 #define RUN_FRAME_DISTANCE 18.0F
 #define STAND_FRAME 1
 #define SIT_DELAY 1.0F
@@ -42,15 +44,25 @@ static const u16 sitTexture[] __attribute__((aligned(8))) = {
 _Static_assert(sizeof(sitTexture) == SIT_FRAME_COUNT * sizeof(idleTexture),
                "Todde sitting texture does not match the number of frames");
 
+/* The first three poses face the camera and the next three face away from it. */
+static const u16 directionTexture[] __attribute__((aligned(8))) = {
+#include "assets/todde-directions.inc"
+};
+
+_Static_assert(sizeof(directionTexture) == 2 * RUN_FRAME_COUNT * sizeof(idleTexture),
+               "Todde directional texture does not match the number of frames");
+
+typedef enum { FACE_RIGHT, FACE_LEFT, FACE_FRONT, FACE_BACK } FacingDirection;
+
 static Vtx spriteVertices[STRIP_COUNT][4];
 static Gfx spriteCommands[FRAME_COUNT][48];
 
-/* Frame zero is sitting, followed by running poses and the two intermediate sitting poses. */
+/* Animation progress uses the original sitting and running poses, regardless of facing direction. */
 static unsigned animationFrame;
 static f32 runDistance;
 static f32 idleSeconds;
 static f32 sitProgress = SIT_FRAME_COUNT + 1;
-static bool facingLeft;
+static FacingDirection facing = FACE_RIGHT;
 
 /******************************************************************************/
 
@@ -155,6 +167,10 @@ initTodde(void)
   for (unsigned frame = 0; frame < SIT_FRAME_COUNT; ++frame) {
     buildSpriteCommands(spriteCommands[SIT_FIRST_FRAME + frame], sitTexture + frame * SPRITE_WIDTH * SPRITE_HEIGHT);
   }
+  for (unsigned frame = 0; frame < 2 * RUN_FRAME_COUNT; ++frame) {
+    buildSpriteCommands(spriteCommands[FRONT_FIRST_FRAME + frame],
+                        directionTexture + frame * SPRITE_WIDTH * SPRITE_HEIGHT);
+  }
 }
 
 /* Return to the original sitting pose at the beginning or end of a round. */
@@ -165,7 +181,7 @@ resetToddeAnimation(void)
   runDistance = 0.0F;
   idleSeconds = 0.0F;
   sitProgress = SIT_FRAME_COUNT + 1;
-  facingLeft = false;
+  facing = FACE_RIGHT;
 }
 
 /* Move through the sitting poses in either direction, one pose per SIT_FRAME_TIME seconds.
@@ -191,6 +207,24 @@ updateSitPose(bool sitting, f32 seconds)
   }
 }
 
+/* Face the dominant direction of movement relative to the camera.
+ * Keep the previous axis near a diagonal so small changes do not flicker between directions.
+ */
+static void
+updateFacing(f32 right, f32 forward)
+{
+  const f32 horizontal = right < 0.0F ? -right : right;
+  const f32 vertical = forward < 0.0F ? -forward : forward;
+  const bool sideways = facing == FACE_LEFT || facing == FACE_RIGHT;
+  const f32 bias = sideways ? 0.9F : 1.1F;
+
+  if (horizontal >= vertical * bias) {
+    facing = right < 0.0F ? FACE_LEFT : FACE_RIGHT;
+  } else {
+    facing = forward > 0.0F ? FACE_BACK : FACE_FRONT;
+  }
+}
+
 /* Advance running poses by distance and sitting poses by elapsed time.
  * Let Todde stand for a moment after stopping, then lower him into the sitting pose.
  */
@@ -209,12 +243,7 @@ updateToddeAnimation(f32 right, f32 forward, f32 seconds)
 
   idleSeconds = 0.0F;
 
-  /* Keep the last left or right facing direction when moving straight into or out of the screen. */
-  if (right < -0.01F) {
-    facingLeft = true;
-  } else if (right > 0.01F) {
-    facingLeft = false;
-  }
+  updateFacing(right, forward);
 
   /* Play the sitting sequence backwards before continuing the running animation. */
   if (sitProgress > 0.0F) {
@@ -229,11 +258,29 @@ updateToddeAnimation(f32 right, f32 forward, f32 seconds)
   }
 }
 
+/* All directions share the same running cycle.
+ * The sitting transition still uses the original poses as Todde turns toward the camera.
+ */
+static unsigned
+getSpriteFrame(void)
+{
+  if (animationFrame >= STAND_FRAME && animationFrame <= RUN_FRAME_COUNT) {
+    if (facing == FACE_FRONT) {
+      return FRONT_FIRST_FRAME + animationFrame - STAND_FRAME;
+    }
+    if (facing == FACE_BACK) {
+      return BACK_FIRST_FRAME + animationFrame - STAND_FRAME;
+    }
+  }
+
+  return animationFrame;
+}
+
 Gfx *
 drawTodde(Gfx *commands, const f32 camera[4][4], f32 x, f32 z)
 {
   /* Update the vertices for Todde's current position and reuse the sprite display list. */
-  buildBillboard(camera, x, z, animationFrame != 0 && facingLeft);
-  gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(spriteCommands[animationFrame]));
+  buildBillboard(camera, x, z, animationFrame != 0 && facing == FACE_LEFT);
+  gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(spriteCommands[getSpriteFrame()]));
   return commands;
 }
