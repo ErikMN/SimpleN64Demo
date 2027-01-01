@@ -1,7 +1,6 @@
 /* Move a laser dot through the room and render it as a small illuminated spot on the floor. */
 #include "laser.h"
 
-#define LASER_SPEED 120.0F
 #define LASER_RADIUS 16
 #define LASER_DIAGONAL 11
 #define CATCH_RADIUS 32.0F
@@ -23,44 +22,77 @@ static const LaserPoint route[] = {
 
 static LaserPoint position;
 static unsigned nextWaypoint;
+static bool clockwise;
+static f32 speed;
+static u32 randomState;
 static Vtx laserVertices[9];
 
 /******************************************************************************/
 
+/* A small xorshift generator is sufficient for gameplay randomness.
+ * Its state must be nonzero, and the round start time supplies a different seed each round.
+ */
+static u32
+nextRandom(void)
+{
+  randomState ^= randomState << 13;
+  randomState ^= randomState >> 17;
+  randomState ^= randomState << 5;
+  return randomState;
+}
+
+/* Follow either neighboring waypoint so the dot cannot cut through furniture.
+ * Occasionally reverse course and pick a new speed when reaching a waypoint.
+ */
+static void
+chooseNextWaypoint(unsigned waypoint)
+{
+  static const f32 speeds[] = { 90.0F, 120.0F, 150.0F };
+  const u32 random = nextRandom();
+
+  if ((random & 3U) == 0) {
+    clockwise = !clockwise;
+  }
+
+  nextWaypoint = (waypoint + (clockwise ? 1 : WAYPOINT_COUNT - 1)) % WAYPOINT_COUNT;
+  speed = speeds[(random >> 8) % (sizeof(speeds) / sizeof(speeds[0]))];
+}
+
 void
 initLaser(void)
 {
+  randomState = (u32)osGetTime() | 1U;
+  clockwise = (nextRandom() & 1U) != 0;
   position = route[0];
-  nextWaypoint = 1;
+  chooseNextWaypoint(0);
 }
 
-/* Move toward the next waypoint at a constant speed.
- * Carry any remaining distance into the next segment so the dot does not pause at corners.
+/* Move toward the next waypoint at the selected speed.
+ * Carry any remaining time into the next segment so the dot does not pause at corners.
  */
 void
 updateLaser(f32 seconds)
 {
-  f32 remaining = LASER_SPEED * seconds;
-
-  while (remaining > 0.0F) {
+  while (seconds > 0.0F) {
     const f32 dx = route[nextWaypoint].x - position.x;
     const f32 dz = route[nextWaypoint].z - position.z;
     const f32 distance = sqrtf(dx * dx + dz * dz);
+    const f32 travel = speed * seconds;
 
-    if (remaining < distance) {
-      position.x += dx * remaining / distance;
-      position.z += dz * remaining / distance;
+    if (travel < distance) {
+      position.x += dx * travel / distance;
+      position.z += dz * travel / distance;
       break;
     }
 
-    remaining -= distance;
+    seconds -= distance / speed;
     position = route[nextWaypoint];
-    nextWaypoint = (nextWaypoint + 1) % WAYPOINT_COUNT;
+    chooseNextWaypoint(nextWaypoint);
   }
 }
 
 /* The dot is caught when Todde's position is close enough to its center.
- * Start it again at the next waypoint that is far enough away from Todde.
+ * Start it again at a randomly selected waypoint far enough away from Todde.
  */
 bool
 catchLaser(f32 x, f32 z)
@@ -72,14 +104,15 @@ catchLaser(f32 x, f32 z)
     return false;
   }
 
+  const unsigned start = nextRandom() % WAYPOINT_COUNT;
   for (unsigned i = 0; i < WAYPOINT_COUNT; ++i) {
-    const unsigned waypoint = (nextWaypoint + i) % WAYPOINT_COUNT;
+    const unsigned waypoint = (start + i) % WAYPOINT_COUNT;
     const f32 spawnX = route[waypoint].x - x;
     const f32 spawnZ = route[waypoint].z - z;
 
     if (spawnX * spawnX + spawnZ * spawnZ >= RESPAWN_DISTANCE * RESPAWN_DISTANCE) {
       position = route[waypoint];
-      nextWaypoint = (waypoint + 1) % WAYPOINT_COUNT;
+      chooseNextWaypoint(waypoint);
       return true;
     }
   }
