@@ -1,11 +1,10 @@
-/* Start NuSystem and clear the screen for the Todde64 game. */
+/* Start NuSystem, prepare the framebuffers and render the Todde64 scene. */
 #include <nusys.h>
 
-#define SCREEN_WIDTH 320
-#define SCREEN_HEIGHT 240
+#include "scene.h"
 
 /* One display list is enough while the previous graphics tasks are complete. */
-static Gfx displayList[16];
+static Gfx displayList[64];
 
 static void onRetrace(u32 pendingTasks);
 
@@ -18,6 +17,7 @@ mainproc(void *unused)
   (void)unused;
 
   nuGfxInit();
+  initScene();
   nuGfxFuncSet(onRetrace);
   nuGfxDisplayOn();
 }
@@ -34,26 +34,37 @@ onRetrace(u32 pendingTasks)
 
   Gfx *commands = displayList;
   const u32 color = GPACK_RGBA5551(32, 40, 56, 1);
+  const u32 depth = GPACK_ZDZ(G_MAXFBZ, 0);
 
-  /* Fill the current back buffer with a dark blue-gray color.
-   * Fill mode writes two 16-bit pixels per 32-bit word.
-   */
+  /* Fill mode writes two 16-bit pixels per 32-bit word. */
   gSPSegment(commands++, 0, 0);
   gDPPipeSync(commands++);
   gDPSetCycleType(commands++, G_CYC_FILL);
   gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+  /* Treat the depth buffer as a color image to clear it to the farthest depth. */
+  gDPSetDepthImage(commands++, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
+  gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
+  gDPSetFillColor(commands++, (depth << 16) | depth);
+  gDPFillRectangle(commands++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
+  gDPPipeSync(commands++);
+
+  /* Clear the current back buffer before drawing the scene. */
   gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, osVirtualToPhysical(nuGfxCfb_ptr));
   gDPSetFillColor(commands++, (color << 16) | color);
   gDPFillRectangle(commands++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
+  gDPPipeSync(commands++);
+
+  commands = drawScene(commands);
   gDPFullSync(commands++);
   gSPEndDisplayList(commands++);
 
-  /* Submit the clear task, then draw the console text and present the frame. */
-  nuGfxTaskStart(displayList, (u32)(commands - displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX, NU_SC_NOSWAPBUFFER);
+  /* Submit the scene, then draw the console text and present the frame. */
+  nuGfxTaskStart(displayList, (u32)(commands - displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX2, NU_SC_NOSWAPBUFFER);
   nuDebConClear(0);
-  nuDebConTextPos(0, 16, 13);
+  nuDebConTextPos(0, 16, 2);
   nuDebConCPuts(0, "TODDE64");
-  nuDebConTextPos(0, 14, 15);
+  nuDebConTextPos(0, 14, 3);
   nuDebConCPuts(0, "LASER CHASE");
   nuDebConDisp(NU_SC_SWAPBUFFER);
 }
