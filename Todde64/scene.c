@@ -41,11 +41,10 @@
 /* Track the round in microseconds so its duration is independent of the video refresh rate. */
 #define ROUND_DURATION (30U * 1000000U)
 
-/* Keep the same viewing angle when switching between the two camera modes. */
+/* Keep the same viewing angle when switching between camera modes. */
 #define OVERVIEW_X -120.0F
 #define OVERVIEW_Z 0.0F
 #define CAMERA_HEIGHT 70.0F
-#define FOLLOW_ZOOM 0.55F
 #define CAMERA_FOLLOW_SPEED 5.0F
 
 /* Todde's physical body is smaller than the camera-facing sprite. */
@@ -111,6 +110,13 @@ static Vtx wallVertices[][4] = {
 };
 
 static Gfx wallCommands[2 * (sizeof(wallVertices) / sizeof(wallVertices[0])) + 1];
+typedef enum {
+  CAMERA_FAR,
+  CAMERA_MEDIUM,
+  CAMERA_CLOSE,
+  CAMERA_MODE_COUNT,
+} CameraMode;
+
 static Mtx projection;
 static Mtx view;
 static u16 perspectiveNorm;
@@ -118,7 +124,7 @@ static f32 camera[4][4];
 static f32 cameraX = OVERVIEW_X;
 static f32 cameraZ = OVERVIEW_Z;
 static f32 cameraZoom = 1.0F;
-static bool followCamera;
+static CameraMode cameraMode = CAMERA_FAR;
 static f32 toddeX = TODDE_START_X;
 static f32 toddeZ = TODDE_START_Z;
 static unsigned score;
@@ -288,7 +294,7 @@ buildWalls(void)
 /******************************************************************************/
 
 /* Update the view matrix from the current camera position and zoom.
- * Both modes look down at the room from the same direction.
+ * All three modes look down at the room from the same direction.
  */
 static void
 buildCamera(void)
@@ -307,9 +313,9 @@ buildCamera(void)
 }
 
 void
-toggleCamera(void)
+cycleCamera(void)
 {
-  followCamera = !followCamera;
+  cameraMode = (cameraMode + 1) % CAMERA_MODE_COUNT;
 }
 
 /* Move a fraction of the remaining distance toward the desired camera position each update.
@@ -318,9 +324,15 @@ toggleCamera(void)
 static void
 updateCamera(f32 seconds)
 {
+  static const f32 zoomLevels[] = {
+    [CAMERA_FAR] = 1.0F,
+    [CAMERA_MEDIUM] = 0.55F,
+    [CAMERA_CLOSE] = 0.32F,
+  };
+  const bool followCamera = cameraMode != CAMERA_FAR;
   const f32 targetX = followCamera ? toddeX : OVERVIEW_X;
   const f32 targetZ = followCamera ? toddeZ : OVERVIEW_Z;
-  const f32 targetZoom = followCamera ? FOLLOW_ZOOM : 1.0F;
+  const f32 targetZoom = zoomLevels[cameraMode];
   const f32 blend = seconds * CAMERA_FOLLOW_SPEED;
 
   cameraX += (targetX - cameraX) * blend;

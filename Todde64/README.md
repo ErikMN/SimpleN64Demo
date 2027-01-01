@@ -6,7 +6,8 @@ The aim is to chase a laser dot around a 3D kitchen as Todde the cat.
 Press Start to begin a 30-second round.
 Move Todde with the analog stick and catch the laser dot to earn 100 points.
 Collect the golden fish treat for 200 bonus points when it appears during the round.
-Press C-Up to switch between the overview and a closer camera that follows Todde.
+Press C-Up to cycle through far, medium and close camera views.
+The medium and close views follow Todde.
 Press Start again after the round ends to play another round.
 
 ## Build and run

@@ -71,7 +71,7 @@ onRetrace(u32 pendingTasks)
   previousButtons = buttons;
 
   if (pressed & U_CBUTTONS) {
-    toggleCamera();
+    cycleCamera();
   }
 
   /* Start only on a new button press, not while the button is held down. */
