@@ -1,4 +1,4 @@
-/* Build the kitchen and dining room floors and walls, and render them with a perspective camera. */
+/* Build and render the room, and update Todde's position within it. */
 #include "scene.h"
 #include "kitchen.h"
 #include "todde.h"
@@ -32,7 +32,10 @@
 
 /* Todde moves along the floor at up to 180 centimeters per second. */
 #define TODDE_SPEED 180.0F
+
+/* Todde's physical body is smaller than the camera-facing sprite. */
 #define TODDE_RADIUS 20.0F
+#define TODDE_HEIGHT 50.0F
 #define STICK_DEADZONE 8.0F
 #define STICK_FULL_SPEED 64.0F
 
@@ -313,12 +316,21 @@ updateScene(s8 stickX, s8 stickY, f32 seconds)
   const f32 forward = distance * y / length;
 
   /* The camera's horizontal right vector is perpendicular to its forward direction on the floor. */
-  toddeX += right * camera[0][0] + forward * camera[2][0];
-  toddeZ += right * camera[2][0] - forward * camera[0][0];
+  const f32 deltaX = right * camera[0][0] + forward * camera[2][0];
+  const f32 deltaZ = right * camera[2][0] - forward * camera[0][0];
 
-  /* Stay inside the room with a small margin around its edges. */
-  toddeX = clamp(toddeX, ROOM_LEFT + TODDE_RADIUS, ROOM_RIGHT - TODDE_RADIUS);
-  toddeZ = clamp(toddeZ, ROOM_BACK + TODDE_RADIUS, ROOM_FRONT - TODDE_RADIUS);
+  /* Resolve each axis separately so Todde can slide along furniture instead of getting stuck.
+   * Each movement step is smaller than his body width, even after a stalled frame.
+   */
+  const f32 nextX = clamp(toddeX + deltaX, ROOM_LEFT + TODDE_RADIUS, ROOM_RIGHT - TODDE_RADIUS);
+  if (!kitchenBlocks(nextX, toddeZ, TODDE_RADIUS, TODDE_HEIGHT)) {
+    toddeX = nextX;
+  }
+
+  const f32 nextZ = clamp(toddeZ + deltaZ, ROOM_BACK + TODDE_RADIUS, ROOM_FRONT - TODDE_RADIUS);
+  if (!kitchenBlocks(toddeX, nextZ, TODDE_RADIUS, TODDE_HEIGHT)) {
+    toddeZ = nextZ;
+  }
 }
 
 Gfx *

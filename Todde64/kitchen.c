@@ -1,4 +1,4 @@
-/* Build the kitchen cabinets, worktops and appliances from simple 3D boxes. */
+/* Build the kitchen furniture from 3D boxes and check collisions against the same geometry. */
 #include "kitchen.h"
 
 /* The position is the lower rear corner of a box, in world centimeters.
@@ -180,6 +180,28 @@ initKitchen(void)
     }
   }
   gSPEndDisplayList(commands++);
+}
+
+/* Test a floor-level body against the furniture boxes.
+ * Ignore anything above the body's height, such as the upper cupboards.
+ * Approximate the body as a square on the floor, with radius as its half-width.
+ */
+bool
+kitchenBlocks(f32 x, f32 z, f32 radius, f32 height)
+{
+  for (unsigned i = 0; i < BOX_COUNT; ++i) {
+    const Box *box = &furniture[i];
+    if (box->y >= height) {
+      continue;
+    }
+
+    if (x + radius > box->x && x - radius < box->x + box->width && z + radius > box->z &&
+        z - radius < box->z + box->depth) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 Gfx *
