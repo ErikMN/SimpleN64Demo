@@ -1,0 +1,40 @@
+/*
+ * ROM layout for Todde64.
+ * NuSystem manages the graphics buffers, so they do not need separate segments here.
+ *
+ * Default 4 MiB RAM layout:
+ *
+ * 0x80000000  Exception vectors and reserved system area
+ * 0x80000400  Depth buffer (320 x 240 x 2 bytes)
+ * 0x80025c00  Code segment (NU_SPEC_BOOT_ADDR)
+ * 0x8038f800  Three 16-bit color buffers (320 x 240 x 2 bytes each)
+ */
+#include <nusys.h>
+
+/*
+ * Load the application and NuSystem libraries at the address defined in nusys.h.
+ * The ROM startup code uses NU_SPEC_BOOT_STACK and jumps to nuBoot().
+ * NuSystem then initializes libultra and starts the application at mainproc().
+ * Include the FIFO graphics microcodes registered by the NuSystem graphics manager.
+ */
+beginseg
+  name "code"
+  flags BOOT OBJECT
+  entry nuBoot
+  address NU_SPEC_BOOT_ADDR
+  stack NU_SPEC_BOOT_STACK
+  include "codesegment.o"
+  include "$(ROOT)/usr/lib/PR/rspboot.o"
+  include "$(ROOT)/usr/lib/PR/gspF3DEX2.fifo.o"
+  include "$(ROOT)/usr/lib/PR/gspL3DEX2.fifo.o"
+  include "$(ROOT)/usr/lib/PR/gspF3DEX2.Rej.fifo.o"
+  include "$(ROOT)/usr/lib/PR/gspF3DEX2.NoN.fifo.o"
+  include "$(ROOT)/usr/lib/PR/gspF3DLX2.Rej.fifo.o"
+  include "$(ROOT)/usr/lib/PR/gspS2DEX2.fifo.o"
+endseg
+
+/* All program objects are linked into a single BOOT segment in the ROM. */
+beginwave
+  name "Todde64"
+  include "code"
+endwave

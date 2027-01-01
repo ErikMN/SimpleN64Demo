@@ -7,7 +7,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 
-mkdir tools n64chain SimpleN64Demo SimpleN64DemoNusys
+mkdir tools n64chain SimpleN64Demo SimpleN64DemoNusys Todde64
 cp "$repo/Makefile" .
 cp "$repo/tools/export-toolchain.sh" "$repo/tools/check-toolchain.sh" tools/
 
@@ -52,7 +52,7 @@ unset FINAL DEBUG_SYMBOLS
 export N64KITDIR="$work/kit"
 mkdir -p "$N64KITDIR/nusys/lib" "$N64KITDIR/nusys/include"
 touch "$N64KITDIR/nusys/lib/nusys.o" "$N64KITDIR/nusys/include/nusys.h"
-for demo in SimpleN64Demo SimpleN64DemoNusys; do
+for demo in SimpleN64Demo SimpleN64DemoNusys Todde64; do
   cp "$repo/$demo/Makefile" "$demo/"
   touch "$demo/main.c" "$demo/$demo.out" "$demo/external.o" "$demo/dev.out"
 

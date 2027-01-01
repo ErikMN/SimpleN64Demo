@@ -5,7 +5,7 @@
 set -eu
 
 usage() {
-  echo "Usage: $0 [libultra|nusys]" >&2
+  echo "Usage: $0 [libultra|nusys|todde64]" >&2
   exit 1
 }
 
@@ -16,6 +16,7 @@ fi
 case "${1-libultra}" in
 libultra) demo=SimpleN64Demo ;;
 nusys) demo=SimpleN64DemoNusys ;;
+todde64) demo=Todde64 ;;
 *) usage ;;
 esac
 

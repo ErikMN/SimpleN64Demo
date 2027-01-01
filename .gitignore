@@ -3,6 +3,7 @@
 *.n64
 SimpleN64Demo/.build-flags
 SimpleN64DemoNusys/.build-flags
+Todde64/.build-flags
 core
 .vscode/*.log
 n64chain*

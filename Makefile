@@ -33,6 +33,7 @@ help:
 	@echo "  docker-build-image         : Build or refresh the image used by the container demo targets"
 	@echo "  docker-build-libultra-demo : Build the libultra demo in a container"
 	@echo "  docker-build-nusys-demo    : Build the NuSystem demo in a container"
+	@echo "  docker-build-todde64       : Build Todde64 in a container"
 	@echo "  docker-shell               : Open a shell in a new container"
 	@echo "  export-sdk                 : Copy SDK sources from the build image to n64chain-sdk/"
 	@echo
@@ -40,13 +41,14 @@ help:
 	@echo "  export-toolchain           : Use Docker or Podman to put the toolchain in n64chain/ for host builds"
 	@echo "  build-libultra-demo        : Build the libultra demo on the host"
 	@echo "  build-nusys-demo           : Build the NuSystem demo on the host"
+	@echo "  build-todde64              : Build Todde64 on the host"
 	@echo
 	@echo "Other targets:"
 	@echo "  update-gopher64            : Install or update Gopher64 on the host"
 	@echo "  docker-list                : List the toolchain image"
 	@echo "  deps                       : [OPTIONAL] Install Linux host dependencies for Debian/Ubuntu/Fedora"
 	@echo "  manual                     : Open the online N64 manual"
-	@echo "  indent                     : Format both demos using clang-format 18 in a container"
+	@echo "  indent                     : Format the demo source files using clang-format 18 in a container"
 	@echo "  clean                      : Clean build artifacts"
 
 # Check that the selected container runtime is available:
@@ -78,12 +80,15 @@ docker-build-image: check-container-runtime
 	@$(CONTAINER_BUILD) --target builder -f "$(CONTAINER_FILE)" -t "$(CONTAINER_IMAGE)" .
 
 # Build a demo in a container:
-.PHONY: docker-build-libultra-demo docker-build-nusys-demo
+.PHONY: docker-build-libultra-demo docker-build-nusys-demo docker-build-todde64
 docker-build-libultra-demo: check-container-runtime
 	@$(CONTAINER_CMD) "$(CONTAINER_IMAGE)" ./tools/build.sh libultra
 
 docker-build-nusys-demo: check-container-runtime
 	@$(CONTAINER_CMD) "$(CONTAINER_IMAGE)" ./tools/build.sh nusys
+
+docker-build-todde64: check-container-runtime
+	@$(CONTAINER_CMD) "$(CONTAINER_IMAGE)" ./tools/build.sh todde64
 
 # Copy the SDK for browsing on the host without installing the Linux tools.
 .PHONY: export-sdk
@@ -103,12 +108,15 @@ docker-list: check-container-runtime
 	@$(CONTAINER_RUNTIME) image list "$(CONTAINER_IMAGE)"
 
 # Build a demo on the host:
-.PHONY: build-libultra-demo build-nusys-demo
+.PHONY: build-libultra-demo build-nusys-demo build-todde64
 build-libultra-demo:
 	@./tools/build.sh libultra
 
 build-nusys-demo:
 	@./tools/build.sh nusys
+
+build-todde64:
+	@./tools/build.sh todde64
 
 # [OPTIONAL] Install host dependencies:
 .PHONY: deps
@@ -136,7 +144,7 @@ else
 	@echo "https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/"
 endif
 
-# Format both demos with the same clang-format version on every host:
+# Format the demos with the same clang-format version on every host:
 .PHONY: indent
 indent: check-container-runtime
 	@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" ./tools/docker-clang-format.sh
@@ -146,3 +154,4 @@ indent: check-container-runtime
 clean:
 	$(MAKE) -C SimpleN64Demo clean
 	$(MAKE) -C SimpleN64DemoNusys clean
+	$(MAKE) -C Todde64 clean
