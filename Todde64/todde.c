@@ -7,10 +7,13 @@
 #define STRIP_HEIGHT 32
 #define STRIP_COUNT (SPRITE_HEIGHT / STRIP_HEIGHT)
 #define RUN_FRAME_COUNT 3
-#define FRAME_COUNT (1 + RUN_FRAME_COUNT)
+#define SIT_FRAME_COUNT 2
+#define SIT_FIRST_FRAME (1 + RUN_FRAME_COUNT)
+#define FRAME_COUNT (SIT_FIRST_FRAME + SIT_FRAME_COUNT)
 #define RUN_FRAME_DISTANCE 18.0F
 #define STAND_FRAME 1
 #define SIT_DELAY 1.0F
+#define SIT_FRAME_TIME 0.1F
 
 /* The size of Todde in world centimeters. */
 #define TODDE_SIZE 75.0F
@@ -31,13 +34,22 @@ static const u16 runTexture[] __attribute__((aligned(8))) = {
 _Static_assert(sizeof(runTexture) == RUN_FRAME_COUNT * sizeof(idleTexture),
                "Todde running texture does not match the number of frames");
 
+/* Two intermediate poses bridge the standing and sitting sprites. */
+static const u16 sitTexture[] __attribute__((aligned(8))) = {
+#include "assets/todde-sit.inc"
+};
+
+_Static_assert(sizeof(sitTexture) == SIT_FRAME_COUNT * sizeof(idleTexture),
+               "Todde sitting texture does not match the number of frames");
+
 static Vtx spriteVertices[STRIP_COUNT][4];
 static Gfx spriteCommands[FRAME_COUNT][48];
 
-/* Frame zero is the sitting pose, followed by the three running poses. */
+/* Frame zero is sitting, followed by running poses and the two intermediate sitting poses. */
 static unsigned animationFrame;
 static f32 runDistance;
 static f32 idleSeconds;
+static f32 sitProgress = SIT_FRAME_COUNT + 1;
 static bool facingLeft;
 
 /******************************************************************************/
@@ -140,6 +152,9 @@ initTodde(void)
   for (unsigned frame = 0; frame < RUN_FRAME_COUNT; ++frame) {
     buildSpriteCommands(spriteCommands[frame + 1], runTexture + frame * SPRITE_WIDTH * SPRITE_HEIGHT);
   }
+  for (unsigned frame = 0; frame < SIT_FRAME_COUNT; ++frame) {
+    buildSpriteCommands(spriteCommands[SIT_FIRST_FRAME + frame], sitTexture + frame * SPRITE_WIDTH * SPRITE_HEIGHT);
+  }
 }
 
 /* Return to the original sitting pose at the beginning or end of a round. */
@@ -149,11 +164,35 @@ resetToddeAnimation(void)
   animationFrame = 0;
   runDistance = 0.0F;
   idleSeconds = 0.0F;
+  sitProgress = SIT_FRAME_COUNT + 1;
   facingLeft = false;
 }
 
-/* Advance the running poses according to the actual distance moved, rather than the frame rate.
- * When Todde stops, keep him standing for a moment before he sits down.
+/* Move through the sitting poses in either direction, one pose per SIT_FRAME_TIME seconds.
+ * Zero means fully standing and SIT_FRAME_COUNT + 1 means fully seated.
+ * Keeping fractional progress allows a change of direction without restarting the transition.
+ */
+static void
+updateSitPose(bool sitting, f32 seconds)
+{
+  const f32 seated = SIT_FRAME_COUNT + 1;
+  const f32 step = seconds / SIT_FRAME_TIME;
+  sitProgress += sitting ? step : -step;
+
+  if (sitProgress <= 0.0F) {
+    sitProgress = 0.0F;
+    animationFrame = STAND_FRAME;
+  } else if (sitProgress >= seated) {
+    sitProgress = seated;
+    animationFrame = 0;
+  } else {
+    const unsigned pose = (unsigned)sitProgress;
+    animationFrame = pose == 0 ? STAND_FRAME : SIT_FIRST_FRAME + pose - 1;
+  }
+}
+
+/* Advance running poses by distance and sitting poses by elapsed time.
+ * Let Todde stand for a moment after stopping, then lower him into the sitting pose.
  */
 void
 updateToddeAnimation(f32 right, f32 forward, f32 seconds)
@@ -163,7 +202,7 @@ updateToddeAnimation(f32 right, f32 forward, f32 seconds)
     runDistance = 0.0F;
     if (animationFrame != 0) {
       idleSeconds += seconds;
-      animationFrame = idleSeconds >= SIT_DELAY ? 0 : STAND_FRAME;
+      updateSitPose(idleSeconds >= SIT_DELAY, seconds);
     }
     return;
   }
@@ -177,9 +216,12 @@ updateToddeAnimation(f32 right, f32 forward, f32 seconds)
     facingLeft = false;
   }
 
-  if (animationFrame == 0) {
-    animationFrame = STAND_FRAME;
+  /* Play the sitting sequence backwards before continuing the running animation. */
+  if (sitProgress > 0.0F) {
+    updateSitPose(false, seconds);
+    return;
   }
+
   runDistance += distance;
   while (runDistance >= RUN_FRAME_DISTANCE) {
     runDistance -= RUN_FRAME_DISTANCE;
