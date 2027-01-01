@@ -82,7 +82,7 @@ endif
 	@printf '%s\n' "$$BUILD_FLAGS" > $@
 
 $(CODE_OBJECTS): $(HEADERS) $(NUSYS_HEADER) Makefile .build-flags
-scene.o: assets/floor-tile.inc
+scene.o: assets/floor-tile.inc assets/oak-floor.inc
 
 # ld -r combines the demo, nusys.o and SDK code into a relocatable object.
 # n64rom places it at the BOOT address defined in nusys.h.

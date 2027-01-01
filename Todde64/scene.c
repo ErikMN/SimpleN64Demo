@@ -1,4 +1,4 @@
-/* Build the kitchen floor and walls and render them through a fixed perspective camera. */
+/* Build the kitchen and dining room floors and walls, and render them with a perspective camera. */
 #include "scene.h"
 #include "kitchen.h"
 
@@ -9,6 +9,11 @@
 #define TILE_ROWS 12
 #define FLOOR_WIDTH (TILE_WIDTH * TILE_COLUMNS)
 #define FLOOR_DEPTH (TILE_DEPTH * TILE_ROWS)
+#define DINING_WIDTH 240
+
+/* One repeat of the oak texture spans 240 x 120 centimeters. */
+#define OAK_REPEAT_WIDTH 240
+#define OAK_REPEAT_DEPTH 120
 #define GROUT 2
 
 #define FLOOR_TEXTURE_WIDTH 64
@@ -18,7 +23,8 @@
 #define DOOR_HEIGHT 200
 #define DOOR_BACK 50
 #define DOOR_FRONT 140
-#define ROOM_LEFT (-FLOOR_WIDTH / 2)
+#define KITCHEN_LEFT (-FLOOR_WIDTH / 2)
+#define ROOM_LEFT (KITCHEN_LEFT - DINING_WIDTH)
 #define ROOM_RIGHT (FLOOR_WIDTH / 2)
 #define ROOM_BACK (-FLOOR_DEPTH / 2)
 #define ROOM_FRONT (FLOOR_DEPTH / 2)
@@ -27,16 +33,22 @@
 #define MAX_QUADS (1 + TILE_ROWS * (TILE_COLUMNS + 1))
 
 static Vtx floorVertices[MAX_QUADS][4];
+static Vtx diningFloor[4];
 /* Allow space for texture loading, pipeline state changes and the end command. */
-static Gfx floorCommands[MAX_QUADS * 2 + 32];
+static Gfx floorCommands[MAX_QUADS * 2 + 48];
 
 /* A 64 x 32 RGBA16 texture occupies the entire 4 KiB of RDP texture memory. */
 static const u16 floorTexture[] __attribute__((aligned(8))) = {
 #include "assets/floor-tile.inc"
 };
 
+static const u16 oakTexture[] __attribute__((aligned(8))) = {
+#include "assets/oak-floor.inc"
+};
+
 _Static_assert(sizeof(floorTexture) == FLOOR_TEXTURE_WIDTH * FLOOR_TEXTURE_HEIGHT * sizeof(u16),
                "Floor texture dimensions do not match its pixel data");
+_Static_assert(sizeof(oakTexture) == sizeof(floorTexture), "Oak texture dimensions do not match its pixel data");
 
 /* Two walls enclose the rear of the kitchen, leaving the camera side open.
  * The left wall has a doorway made by leaving a gap between three rectangles.
@@ -135,13 +147,53 @@ setTileTextureCoordinates(Vtx vertices[4], int tileStart)
   vertices[3].v.tc[1] = bottom;
 }
 
+/* Both floor textures are 64 x 32 RGBA16, so they share the same RDP tile settings.
+ * Masks of six and five bits match the texture width and height.
+ */
+static Gfx *
+loadFloorTexture(Gfx *commands, const u16 *texture, u8 mode)
+{
+  gDPLoadTextureBlock(commands++,
+                      OS_K0_TO_PHYSICAL(texture),
+                      G_IM_FMT_RGBA,
+                      G_IM_SIZ_16b,
+                      FLOOR_TEXTURE_WIDTH,
+                      FLOOR_TEXTURE_HEIGHT,
+                      0,
+                      mode,
+                      mode,
+                      6,
+                      5,
+                      G_TX_NOLOD,
+                      G_TX_NOLOD);
+  return commands;
+}
+
+/* The dining area is a single rectangle covered by a repeating oak plank texture. */
+static Gfx *
+drawDiningFloor(Gfx *commands)
+{
+  setQuad(diningFloor, ROOM_LEFT, KITCHEN_LEFT, ROOM_BACK, ROOM_FRONT, 0, 255);
+  const s16 right = DINING_WIDTH * FLOOR_TEXTURE_WIDTH * 32 / OAK_REPEAT_WIDTH;
+  const s16 bottom = FLOOR_DEPTH * FLOOR_TEXTURE_HEIGHT * 32 / OAK_REPEAT_DEPTH;
+  diningFloor[1].v.tc[0] = right;
+  diningFloor[2].v.tc[0] = right;
+  diningFloor[2].v.tc[1] = bottom;
+  diningFloor[3].v.tc[1] = bottom;
+
+  /* Finish drawing the stone before replacing the texture in TMEM. */
+  gDPPipeSync(commands++);
+  commands = loadFloorTexture(commands, oakTexture, G_TX_WRAP);
+  return drawQuad(commands, diningFloor);
+}
+
 /* Build the static floor once, with half-tile offsets on alternating rows.
  * Trim the end tiles so that the floor has straight edges.
  */
 static void
 buildFloor(void)
 {
-  const int left = ROOM_LEFT;
+  const int left = KITCHEN_LEFT;
   const int right = ROOM_RIGHT;
   const int back = ROOM_BACK;
   unsigned quad = 0;
@@ -160,19 +212,7 @@ buildFloor(void)
   gDPSetTextureLUT(commands++, G_TT_NONE);
   gDPSetTextureLOD(commands++, G_TL_TILE);
   gSPTexture(commands++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
-  gDPLoadTextureBlock(commands++,
-                      OS_K0_TO_PHYSICAL(floorTexture),
-                      G_IM_FMT_RGBA,
-                      G_IM_SIZ_16b,
-                      FLOOR_TEXTURE_WIDTH,
-                      FLOOR_TEXTURE_HEIGHT,
-                      0,
-                      G_TX_CLAMP,
-                      G_TX_CLAMP,
-                      6,
-                      5,
-                      G_TX_NOLOD,
-                      G_TX_NOLOD);
+  commands = loadFloorTexture(commands, floorTexture, G_TX_CLAMP);
 
   for (int row = 0; row < TILE_ROWS; ++row) {
     const int z = back + row * TILE_DEPTH;
@@ -189,7 +229,10 @@ buildFloor(void)
       ++column;
     }
   }
-  /* The walls and furniture use vertex colors rather than the floor texture. */
+
+  commands = drawDiningFloor(commands);
+
+  /* The walls and furniture use vertex colors rather than the floor textures. */
   gDPPipeSync(commands++);
   gSPTexture(commands++, 0, 0, 0, 0, G_OFF);
   gDPSetCombineMode(commands++, G_CC_SHADE, G_CC_SHADE);
@@ -220,7 +263,7 @@ initScene(void)
    * Look into the room from above its open corner.
    */
   guPerspective(&projection, &perspectiveNorm, 48.0F, (float)SCREEN_WIDTH / SCREEN_HEIGHT, 30.0F, 2000.0F, 1.0F);
-  guLookAt(&view, 400.0F, 490.0F, 580.0F, 0.0F, 75.0F, 0.0F, 0.0F, 1.0F, 0.0F);
+  guLookAt(&view, 230.0F, 600.0F, 800.0F, -120.0F, 70.0F, 0.0F, 0.0F, 1.0F, 0.0F);
 }
 
 Gfx *

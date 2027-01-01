@@ -94,20 +94,20 @@ static const Box furniture[] = {
   { 211, 72, -98, 4, 72, 4, 100 },
   { 224, 72, -98, 4, 72, 4, 100 },
 
-  /* Kitchen island with a recessed plinth, white body and dark worktop.
-   * Leave an aisle between the island and the rear cabinets.
+  /* The island stands over the transition between stone and oak flooring.
+   * Leave an aisle between the island and the rear kitchen cabinets.
    */
-  { 105, 0, 45, 136, 10, 62, 72 },
-  { 100, 10, 40, 146, 76, 72, 218 },
-  { 96, 86, 36, 154, 4, 82, 54 },
+  { -337, 0, -1, 62, 10, 136, 72 },
+  { -342, 10, -6, 72, 76, 146, 218 },
+  { -348, 86, -10, 82, 4, 154, 54 },
 
-  /* Three island cabinet doors and handles along the front. */
-  { 102, 12, 112, 46, 72, 4, 234 },
-  { 150, 12, 112, 46, 72, 4, 234 },
-  { 198, 12, 112, 46, 72, 4, 234 },
-  { 113, 76, 116, 24, 3, 3, 110 },
-  { 161, 76, 116, 24, 3, 3, 110 },
-  { 209, 76, 116, 24, 3, 3, 110 },
+  /* Island cabinet doors and handles face into the kitchen aisle (+X). */
+  { -270, 12, -4, 4, 72, 46, 234 },
+  { -270, 12, 44, 4, 72, 46, 234 },
+  { -270, 12, 92, 4, 72, 46, 234 },
+  { -266, 76, 7, 3, 3, 24, 110 },
+  { -266, 76, 55, 3, 3, 24, 110 },
+  { -266, 76, 103, 3, 3, 24, 110 },
 };
 
 #define BOX_COUNT (sizeof(furniture) / sizeof(furniture[0]))
