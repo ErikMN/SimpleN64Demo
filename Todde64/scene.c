@@ -1,6 +1,7 @@
 /* Build the kitchen and dining room floors and walls, and render them with a perspective camera. */
 #include "scene.h"
 #include "kitchen.h"
+#include "todde.h"
 
 /* World coordinates are in centimeters. X and Z span the floor, and Y points up. */
 #define TILE_WIDTH 60
@@ -263,7 +264,11 @@ initScene(void)
    * Look into the room from above its open corner.
    */
   guPerspective(&projection, &perspectiveNorm, 48.0F, (float)SCREEN_WIDTH / SCREEN_HEIGHT, 30.0F, 2000.0F, 1.0F);
-  guLookAt(&view, 230.0F, 600.0F, 800.0F, -120.0F, 70.0F, 0.0F, 0.0F, 1.0F, 0.0F);
+  /* Keep the floating point camera matrix for constructing Todde's billboard. */
+  f32 camera[4][4];
+  guLookAtF(camera, 230.0F, 600.0F, 800.0F, -120.0F, 70.0F, 0.0F, 0.0F, 1.0F, 0.0F);
+  guMtxF2L(camera, &view);
+  initTodde(camera);
 }
 
 Gfx *
@@ -285,5 +290,6 @@ drawScene(Gfx *commands)
   gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&view), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(floorCommands));
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(wallCommands));
-  return drawKitchen(commands);
+  commands = drawKitchen(commands);
+  return drawTodde(commands);
 }

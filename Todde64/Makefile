@@ -62,7 +62,7 @@ override CPPFLAGS += $(N64_CPPFLAGS)
 # ROM layout and build rules
 
 # The SDK supplies nusys.o. Keep it out of CODE_OBJECTS so clean preserves it.
-CODE_SOURCES = main.c scene.c kitchen.c
+CODE_SOURCES = main.c scene.c kitchen.c todde.c
 CODE_OBJECTS = $(CODE_SOURCES:.c=.o)
 HEADERS = $(wildcard *.h)
 
@@ -83,6 +83,7 @@ endif
 
 $(CODE_OBJECTS): $(HEADERS) $(NUSYS_HEADER) Makefile .build-flags
 scene.o: assets/floor-tile.inc assets/oak-floor.inc
+todde.o: assets/todde-idle.inc
 
 # ld -r combines the demo, nusys.o and SDK code into a relocatable object.
 # n64rom places it at the BOOT address defined in nusys.h.
