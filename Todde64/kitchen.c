@@ -1,4 +1,4 @@
-/* Build the kitchen cabinets and worktops from simple 3D boxes. */
+/* Build the kitchen cabinets, worktops and appliances from simple 3D boxes. */
 #include "kitchen.h"
 
 /* The position is the lower rear corner of a box, in world centimeters.
@@ -10,8 +10,8 @@ typedef struct {
   u8 shade;
 } Box;
 
-/* Leave the right end of the rear wall free for the fridge.
- * Recess the cabinet body behind the doors and worktop.
+/* Place furniture along the rear wall of the room.
+ * Each row contains X, Y, Z, width, height, depth and shade.
  */
 static const Box furniture[] = {
   /* Rear cabinet plinth, body and dark worktop. */
@@ -19,21 +19,36 @@ static const Box furniture[] = {
   { -292, 10, -178, 430, 76, 57, 185 },
   { -294, 86, -178, 434, 4, 65, 54 },
 
-  /* Seven white base cabinet doors with small metal handles. */
+  /* Six white base cabinet doors, leaving the center space for the oven. */
   { -291, 12, -121, 59, 72, 4, 234 },
   { -230, 12, -121, 59, 72, 4, 234 },
   { -169, 12, -121, 59, 72, 4, 234 },
-  { -108, 12, -121, 59, 72, 4, 234 },
   { -47, 12, -121, 59, 72, 4, 234 },
   { 14, 12, -121, 59, 72, 4, 234 },
   { 75, 12, -121, 59, 72, 4, 234 },
+
+  /* Base cabinet handles. */
   { -275, 76, -117, 27, 3, 3, 110 },
   { -214, 76, -117, 27, 3, 3, 110 },
   { -153, 76, -117, 27, 3, 3, 110 },
-  { -92, 76, -117, 27, 3, 3, 110 },
   { -31, 76, -117, 27, 3, 3, 110 },
   { 30, 76, -117, 27, 3, 3, 110 },
   { 91, 76, -117, 27, 3, 3, 110 },
+
+  /* Black built-in oven: surround, glass door, control panel and handle. */
+  { -108, 12, -121, 59, 72, 5, 28 },
+  { -103, 18, -116, 49, 48, 1, 44 },
+  { -108, 73, -116, 59, 10, 2, 112 },
+  { -101, 76, -114, 7, 5, 2, 34 },
+  { -63, 76, -114, 7, 5, 2, 34 },
+  { -102, 67, -116, 47, 3, 4, 182 },
+
+  /* Induction hob and four cooking zones above the oven. */
+  { -110, 90, -169, 63, 2, 48, 22 },
+  { -101, 92, -163, 18, 1, 14, 43 },
+  { -72, 92, -163, 18, 1, 14, 43 },
+  { -101, 92, -141, 18, 1, 14, 43 },
+  { -72, 92, -141, 18, 1, 14, 43 },
 
   /* Upper cupboards, with space to their right for a window. */
   { -292, 142, -178, 244, 65, 32, 185 },
@@ -45,6 +60,13 @@ static const Box furniture[] = {
   { -214, 148, -142, 27, 3, 3, 110 },
   { -153, 148, -142, 27, 3, 3, 110 },
   { -92, 148, -142, 27, 3, 3, 110 },
+
+  /* Stainless steel fridge and freezer with separate doors and tall handles. */
+  { 155, 0, -178, 130, 200, 74, 164 },
+  { 156, 5, -104, 63, 191, 6, 202 },
+  { 221, 5, -104, 63, 191, 6, 192 },
+  { 211, 72, -98, 4, 72, 4, 100 },
+  { 224, 72, -98, 4, 72, 4, 100 },
 };
 
 #define BOX_COUNT (sizeof(furniture) / sizeof(furniture[0]))
