@@ -3,6 +3,7 @@
 #include "scene.h"
 #include "kitchen.h"
 #include "laser.h"
+#include "pickup.h"
 #include "todde.h"
 
 /* World coordinates are in centimeters. X and Z span the floor, and Y points up. */
@@ -417,6 +418,7 @@ startRound(void)
   remainingTime = ROUND_DURATION;
   resetToddeAnimation();
   initLaser();
+  initPickup();
   roundState = ROUND_PLAYING;
 }
 
@@ -439,9 +441,15 @@ updateRound(s8 stickX, s8 stickY, u64 elapsed, f32 seconds)
 
   updateLaser(seconds);
   moveTodde(stickX, stickY, seconds);
+  updatePickup(seconds, (u32)elapsed, toddeX, toddeZ);
 
   if (catchLaser(toddeX, toddeZ)) {
     score += 100;
+    pounceTodde();
+  }
+
+  if (collectPickup(toddeX, toddeZ)) {
+    score += 200;
     pounceTodde();
   }
 }
@@ -502,5 +510,6 @@ drawScene(Gfx *commands)
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(wallCommands));
   commands = drawKitchen(commands);
   commands = drawLaser(commands);
+  commands = drawPickup(commands);
   return drawTodde(commands, camera, toddeX, toddeZ);
 }
