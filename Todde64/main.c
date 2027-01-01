@@ -1,10 +1,11 @@
-/* Start NuSystem, prepare the framebuffers and render the Todde64 scene. */
+/* Start NuSystem, read the controller and render the Todde64 scene. */
 #include <nusys.h>
 
 #include "scene.h"
 
 /* One display list is enough while the previous graphics tasks are complete. */
 static Gfx displayList[64];
+static OSTime lastRetrace;
 
 static void onRetrace(u32 pendingTasks);
 
@@ -17,7 +18,9 @@ mainproc(void *unused)
   (void)unused;
 
   nuGfxInit();
+  nuContInit();
   initScene();
+  lastRetrace = osGetTime();
   nuGfxFuncSet(onRetrace);
   nuGfxDisplayOn();
 }
@@ -28,6 +31,23 @@ mainproc(void *unused)
 static void
 onRetrace(u32 pendingTasks)
 {
+  /* Update movement even when the previous frame is still rendering.
+   * Use elapsed time rather than assuming a fixed number of retraces per second.
+   */
+  const OSTime now = osGetTime();
+  const u64 elapsed = OS_CYCLES_TO_USEC(now - lastRetrace);
+  /* Avoid a large movement step if the application has been stalled. */
+  const u32 microseconds = elapsed > 100000 ? 100000 : (u32)elapsed;
+  const f32 seconds = microseconds / 1000000.0F;
+  lastRetrace = now;
+
+  OSContPad pad;
+  nuContDataGet(&pad, 0);
+  if (pad.errno == 0) {
+    updateScene(pad.stick_x, pad.stick_y, seconds);
+  }
+
+  /* Only change graphics data once both previous tasks have finished. */
   if (pendingTasks != 0) {
     return;
   }

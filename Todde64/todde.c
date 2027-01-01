@@ -6,9 +6,7 @@
 #define STRIP_HEIGHT 32
 #define STRIP_COUNT (SPRITE_HEIGHT / STRIP_HEIGHT)
 
-/* The position and size of Todde in world centimeters. */
-#define TODDE_X 0.0F
-#define TODDE_Z 70.0F
+/* The size of Todde in world centimeters. */
 #define TODDE_SIZE 75.0F
 
 /* The entire sprite needs 8 KiB, so load it into the RDP in two 4 KiB strips. */
@@ -29,11 +27,11 @@ static Gfx spriteCommands[48];
  * The bottom center remains anchored to the floor in world space.
  */
 static Vtx
-spriteVertex(const f32 camera[4][4], f32 horizontal, f32 vertical, s16 s, s16 t)
+spriteVertex(const f32 camera[4][4], f32 worldX, f32 worldZ, f32 horizontal, f32 vertical, s16 s, s16 t)
 {
-  const s16 x = TODDE_X + camera[0][0] * horizontal + camera[0][1] * vertical;
+  const s16 x = worldX + camera[0][0] * horizontal + camera[0][1] * vertical;
   const s16 y = 1.0F + camera[1][0] * horizontal + camera[1][1] * vertical;
-  const s16 z = TODDE_Z + camera[2][0] * horizontal + camera[2][1] * vertical;
+  const s16 z = worldZ + camera[2][0] * horizontal + camera[2][1] * vertical;
 
   return (Vtx) { .v = { .ob = { x, y, z }, .tc = { s, t }, .cn = { 255, 255, 255, 255 } } };
 }
@@ -47,7 +45,7 @@ spriteVertex(const f32 camera[4][4], f32 horizontal, f32 vertical, s16 s, s16 t)
  * E -------- F   Bottom at floor level
  */
 static void
-buildBillboard(const f32 camera[4][4])
+buildBillboard(const f32 camera[4][4], f32 x, f32 z)
 {
   const f32 halfWidth = TODDE_SIZE / 2.0F;
   const s16 right = (SPRITE_WIDTH - 1) * 32;
@@ -58,19 +56,18 @@ buildBillboard(const f32 camera[4][4])
     const f32 low = TODDE_SIZE * (STRIP_COUNT - strip - 1) / STRIP_COUNT;
     Vtx *vertices = spriteVertices[strip];
 
-    vertices[0] = spriteVertex(camera, -halfWidth, top, 0, 0);
-    vertices[1] = spriteVertex(camera, halfWidth, top, right, 0);
-    vertices[2] = spriteVertex(camera, halfWidth, low, right, bottom);
-    vertices[3] = spriteVertex(camera, -halfWidth, low, 0, bottom);
+    vertices[0] = spriteVertex(camera, x, z, -halfWidth, top, 0, 0);
+    vertices[1] = spriteVertex(camera, x, z, halfWidth, top, right, 0);
+    vertices[2] = spriteVertex(camera, x, z, halfWidth, low, right, bottom);
+    vertices[3] = spriteVertex(camera, x, z, -halfWidth, low, 0, bottom);
   }
 }
 
 /******************************************************************************/
 
 void
-initTodde(const f32 camera[4][4])
+initTodde(void)
 {
-  buildBillboard(camera);
   Gfx *commands = spriteCommands;
 
   /* Draw only opaque sprite pixels and use the depth buffer to hide Todde behind furniture. */
@@ -116,8 +113,10 @@ initTodde(const f32 camera[4][4])
 }
 
 Gfx *
-drawTodde(Gfx *commands)
+drawTodde(Gfx *commands, const f32 camera[4][4], f32 x, f32 z)
 {
+  /* Update the vertices for Todde's current position and reuse the sprite display list. */
+  buildBillboard(camera, x, z);
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(spriteCommands));
   return commands;
 }

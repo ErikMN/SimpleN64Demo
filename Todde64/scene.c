@@ -30,6 +30,12 @@
 #define ROOM_BACK (-FLOOR_DEPTH / 2)
 #define ROOM_FRONT (FLOOR_DEPTH / 2)
 
+/* Todde moves along the floor at up to 180 centimeters per second. */
+#define TODDE_SPEED 180.0F
+#define TODDE_RADIUS 20.0F
+#define STICK_DEADZONE 8.0F
+#define STICK_FULL_SPEED 64.0F
+
 /* Allow one additional tile in each staggered row, plus the grout surface. */
 #define MAX_QUADS (1 + TILE_ROWS * (TILE_COLUMNS + 1))
 
@@ -90,6 +96,9 @@ static Gfx wallCommands[2 * (sizeof(wallVertices) / sizeof(wallVertices[0])) + 1
 static Mtx projection;
 static Mtx view;
 static u16 perspectiveNorm;
+static f32 camera[4][4];
+static f32 toddeX = 0.0F;
+static f32 toddeZ = 70.0F;
 
 /* The N64 viewport represents screen coordinates in quarter-pixel units. */
 static Vp viewport = {
@@ -265,10 +274,51 @@ initScene(void)
    */
   guPerspective(&projection, &perspectiveNorm, 48.0F, (float)SCREEN_WIDTH / SCREEN_HEIGHT, 30.0F, 2000.0F, 1.0F);
   /* Keep the floating point camera matrix for constructing Todde's billboard. */
-  f32 camera[4][4];
   guLookAtF(camera, 230.0F, 600.0F, 800.0F, -120.0F, 70.0F, 0.0F, 0.0F, 1.0F, 0.0F);
   guMtxF2L(camera, &view);
-  initTodde(camera);
+  initTodde();
+}
+
+/* Keep a coordinate within the walkable floor. */
+static f32
+clamp(f32 value, f32 minimum, f32 maximum)
+{
+  if (value < minimum) {
+    return minimum;
+  }
+  if (value > maximum) {
+    return maximum;
+  }
+  return value;
+}
+
+/* Move Todde relative to the camera so pushing the stick right moves him right on screen. */
+void
+updateScene(s8 stickX, s8 stickY, f32 seconds)
+{
+  const f32 x = stickX;
+  const f32 y = stickY;
+  const f32 length = sqrtf(x * x + y * y);
+
+  if (length <= STICK_DEADZONE) {
+    return;
+  }
+
+  /* Scale the speed smoothly outside the dead zone.
+   * Limit the stick magnitude so diagonal movement is no faster than straight movement.
+   */
+  const f32 strength = clamp((length - STICK_DEADZONE) / (STICK_FULL_SPEED - STICK_DEADZONE), 0.0F, 1.0F);
+  const f32 distance = TODDE_SPEED * strength * seconds;
+  const f32 right = distance * x / length;
+  const f32 forward = distance * y / length;
+
+  /* The camera's horizontal right vector is perpendicular to its forward direction on the floor. */
+  toddeX += right * camera[0][0] + forward * camera[2][0];
+  toddeZ += right * camera[2][0] - forward * camera[0][0];
+
+  /* Stay inside the room with a small margin around its edges. */
+  toddeX = clamp(toddeX, ROOM_LEFT + TODDE_RADIUS, ROOM_RIGHT - TODDE_RADIUS);
+  toddeZ = clamp(toddeZ, ROOM_BACK + TODDE_RADIUS, ROOM_FRONT - TODDE_RADIUS);
 }
 
 Gfx *
@@ -291,5 +341,5 @@ drawScene(Gfx *commands)
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(floorCommands));
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(wallCommands));
   commands = drawKitchen(commands);
-  return drawTodde(commands);
+  return drawTodde(commands, camera, toddeX, toddeZ);
 }

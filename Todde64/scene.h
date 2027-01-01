@@ -8,6 +8,7 @@
 #define SCREEN_HEIGHT 240
 
 void initScene(void);
+void updateScene(s8 stickX, s8 stickY, f32 seconds);
 
 /* Append the scene commands and return the next free display list entry. */
 Gfx *drawScene(Gfx *commands);

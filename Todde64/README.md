@@ -3,6 +3,8 @@
 A small arcade game project for the Nintendo 64 using NuSystem.
 The aim is to chase a laser dot around a 3D kitchen as Todde the cat.
 
+Move Todde with the analog stick.
+
 ## Build and run
 
 Build from the repository root using the exported Linux toolchain:

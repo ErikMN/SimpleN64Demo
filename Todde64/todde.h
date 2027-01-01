@@ -4,7 +4,7 @@
 
 #include <ultra64.h>
 
-void initTodde(const f32 camera[4][4]);
-Gfx *drawTodde(Gfx *commands);
+void initTodde(void);
+Gfx *drawTodde(Gfx *commands, const f32 camera[4][4], f32 x, f32 z);
 
 #endif
