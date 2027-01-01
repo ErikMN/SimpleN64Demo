@@ -34,6 +34,7 @@ help:
 	@echo "  docker-build-libultra-demo : Build the libultra demo in a container"
 	@echo "  docker-build-nusys-demo    : Build the NuSystem demo in a container"
 	@echo "  docker-shell               : Open a shell in a new container"
+	@echo "  export-sdk                 : Copy SDK sources from the build image to n64chain-sdk/"
 	@echo
 	@echo "Build the toolchain in a container and export it to the Linux host:"
 	@echo "  export-toolchain           : Use Docker or Podman to put the toolchain in n64chain/ for host builds"
@@ -56,9 +57,9 @@ check-container-runtime:
 		exit 1; \
 	}
 
-# Export the host toolchain from a container build:
+# Export the Linux host toolchain from a container build:
 .PHONY: export-toolchain
-export-toolchain: check-container-runtime
+export-toolchain:
 	@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" ./tools/export-toolchain.sh
 
 # Install or update the native emulator without rebuilding the toolchain:
@@ -83,6 +84,12 @@ docker-build-libultra-demo: check-container-runtime
 
 docker-build-nusys-demo: check-container-runtime
 	@$(CONTAINER_CMD) "$(CONTAINER_IMAGE)" ./tools/build.sh nusys
+
+# Copy the SDK for browsing on the host without installing the Linux tools.
+.PHONY: export-sdk
+export-sdk: check-container-runtime
+	@test ! -e n64chain-sdk && test ! -L n64chain-sdk || { echo "n64chain-sdk/ already exists. Move it aside before exporting again." >&2; exit 1; }
+	@$(CONTAINER_CMD) "$(CONTAINER_IMAGE)" cp -R /opt/n64chain/N64_SDK n64chain-sdk
 
 # Open a shell with a prompt that does not require a matching username in the container:
 .PHONY: docker-shell

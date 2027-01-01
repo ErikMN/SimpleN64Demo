@@ -5,6 +5,12 @@
 #
 set -eu
 
+# Containers produce Linux executables, not native macOS tools.
+if [ "$(uname -s)" != Linux ]; then
+  echo "Toolchain export is only available on Linux. Use 'make docker-build-image' to build in a container or 'make export-sdk' to browse the SDK." >&2
+  exit 1
+fi
+
 # Print colors:
 FMT_GREEN=$(printf '\033[32m')
 FMT_BLUE=$(printf '\033[34m')

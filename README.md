@@ -88,10 +88,14 @@ Rebuild the image when you change `oci/Dockerfile` or a file it copies.\
 Docker and Podman keep separate images.\
 Use `make docker-shell` to open a shell with the toolchain ready. Try `n64rom inspect-spec SimpleN64Demo/spec`.
 
+Run `make export-sdk` to copy the SDK headers, sources and examples from the build image to `n64chain-sdk/`.
+This works on Linux and macOS and does not install any host tools.
+
 ### Export the toolchain
 
 Docker or Podman builds the tools and installs them in `n64chain/` in your checkout (about 1 GB).
-You can then build and run the demos without a container.
+You can then build and run the demos without a container on Linux.
+The exported tools are Linux executables. On macOS, use the [container build](#build-in-a-container).
 
 > [!NOTE]
 > The exported tools were tested on x86-64 Ubuntu 26.10. Host builds need GNU Make 4.3 or later.\
