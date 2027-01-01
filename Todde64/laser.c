@@ -4,6 +4,8 @@
 #define LASER_SPEED 120.0F
 #define LASER_RADIUS 16
 #define LASER_DIAGONAL 11
+#define CATCH_RADIUS 32.0F
+#define RESPAWN_DISTANCE 160.0F
 
 typedef struct {
   f32 x, z;
@@ -55,6 +57,34 @@ updateLaser(f32 seconds)
     position = route[nextWaypoint];
     nextWaypoint = (nextWaypoint + 1) % WAYPOINT_COUNT;
   }
+}
+
+/* The dot is caught when Todde's position is close enough to its center.
+ * Start it again at the next waypoint that is far enough away from Todde.
+ */
+bool
+catchLaser(f32 x, f32 z)
+{
+  const f32 dx = position.x - x;
+  const f32 dz = position.z - z;
+
+  if (dx * dx + dz * dz > CATCH_RADIUS * CATCH_RADIUS) {
+    return false;
+  }
+
+  for (unsigned i = 0; i < WAYPOINT_COUNT; ++i) {
+    const unsigned waypoint = (nextWaypoint + i) % WAYPOINT_COUNT;
+    const f32 spawnX = route[waypoint].x - x;
+    const f32 spawnZ = route[waypoint].z - z;
+
+    if (spawnX * spawnX + spawnZ * spawnZ >= RESPAWN_DISTANCE * RESPAWN_DISTANCE) {
+      position = route[waypoint];
+      nextWaypoint = (waypoint + 1) % WAYPOINT_COUNT;
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /******************************************************************************/

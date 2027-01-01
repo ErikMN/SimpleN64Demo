@@ -103,6 +103,7 @@ static u16 perspectiveNorm;
 static f32 camera[4][4];
 static f32 toddeX = 0.0F;
 static f32 toddeZ = 70.0F;
+static unsigned score;
 
 /* The N64 viewport represents screen coordinates in quarter-pixel units. */
 static Vp viewport = {
@@ -298,11 +299,9 @@ clamp(f32 value, f32 minimum, f32 maximum)
 }
 
 /* Move Todde relative to the camera so pushing the stick right moves him right on screen. */
-void
-updateScene(s8 stickX, s8 stickY, f32 seconds)
+static void
+moveTodde(s8 stickX, s8 stickY, f32 seconds)
 {
-  updateLaser(seconds);
-
   const f32 x = stickX;
   const f32 y = stickY;
   const f32 length = sqrtf(x * x + y * y);
@@ -343,6 +342,24 @@ updateScene(s8 stickX, s8 stickY, f32 seconds)
   const f32 movedX = toddeX - previousX;
   const f32 movedZ = toddeZ - previousZ;
   updateToddeAnimation(movedX * camera[0][0] + movedZ * camera[2][0], movedX * camera[2][0] - movedZ * camera[0][0]);
+}
+
+/* Advance the laser and Todde before checking whether he caught the dot. */
+void
+updateScene(s8 stickX, s8 stickY, f32 seconds)
+{
+  updateLaser(seconds);
+  moveTodde(stickX, stickY, seconds);
+
+  if (catchLaser(toddeX, toddeZ)) {
+    score += 100;
+  }
+}
+
+unsigned
+getScore(void)
+{
+  return score;
 }
 
 Gfx *

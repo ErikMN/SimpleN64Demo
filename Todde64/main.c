@@ -88,5 +88,7 @@ onRetrace(u32 pendingTasks)
   nuDebConCPuts(0, "TODDE64");
   nuDebConTextPos(0, 14, 3);
   nuDebConCPuts(0, "LASER CHASE");
+  nuDebConTextPos(0, 2, 4);
+  nuDebConPrintf(0, "SCORE %04u", getScore());
   nuDebConDisp(NU_SC_SWAPBUFFER);
 }
