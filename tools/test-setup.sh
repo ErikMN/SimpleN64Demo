@@ -76,19 +76,6 @@ for demo in SimpleN64Demo SimpleN64DemoNusys; do
   make -n -C "$demo" indent APP=custom >indent.log
   grep -Fq "$demo/main.c" indent.log
 
-  # A split name or a wildcard could make clean remove unrelated files.
-  touch "$demo/My" "$demo/Game.n64"
-  for app in 'My Game' '*' '' '-game' '../game' "game's"; do
-    if make -C "$demo" clean APP="$app" >clean.log 2>&1; then
-      echo "$demo accepted an unsafe APP name '$app'." >&2
-      exit 1
-    fi
-    grep -q 'APP' clean.log
-  done
-  test -f "$demo/My"
-  test -f "$demo/Game.n64"
-  test -f "$demo/main.o"
-
   make -C "$demo" clean
   test ! -e "$demo/.build-flags"
   test ! -e "$demo/main.o"

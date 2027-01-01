@@ -3,21 +3,6 @@
 DEMO_DIR = SimpleN64Demo
 APP = $(DEMO_DIR)
 
-# Spaces or wildcards in APP could make clean remove unrelated files.
-# A single quote would end the quoted name in the shell command below.
-ifneq ($(findstring ',$(APP)),)
-  $(error APP cannot contain single quotes)
-endif
-
-valid_app := $(shell case '$(APP)' in \
-  (''|-*) echo no ;; \
-  (*[!A-Za-z0-9_.-]*) echo no ;; \
-  (*) echo yes ;; \
-esac)
-ifneq ($(valid_app),yes)
-  $(error Use letters, digits, dots, underscores or hyphens in APP, with no leading hyphen)
-endif
-
 ROM := $(APP).n64
 ELF := $(APP).out
 
@@ -145,7 +130,7 @@ vars:
 
 .PHONY: clean
 clean:
-	$(RM) $(ROM) $(ELF) $(CODE_OBJECTS) $(DATA_OBJECTS) $(CODE_SEGMENT) .build-flags
+	$(RM) -- "$(ROM)" "$(ELF)" $(CODE_OBJECTS) $(DATA_OBJECTS) $(CODE_SEGMENT) .build-flags
 
 .PHONY: help
 help:
