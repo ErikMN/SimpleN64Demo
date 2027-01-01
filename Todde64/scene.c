@@ -1,5 +1,6 @@
 /* Build the kitchen floor and walls and render them through a fixed perspective camera. */
 #include "scene.h"
+#include "kitchen.h"
 
 /* World coordinates are in centimeters. X and Z span the floor, and Y points up. */
 #define TILE_WIDTH 60
@@ -152,6 +153,7 @@ initScene(void)
 {
   buildFloor();
   buildWalls();
+  initKitchen();
 
   /* Perspective makes distant objects appear smaller.
    * Look into the room from above its open corner.
@@ -179,5 +181,5 @@ drawScene(Gfx *commands)
   gSPMatrix(commands++, OS_K0_TO_PHYSICAL(&view), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(floorCommands));
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(wallCommands));
-  return commands;
+  return drawKitchen(commands);
 }
