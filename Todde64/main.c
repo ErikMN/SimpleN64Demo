@@ -6,6 +6,7 @@
 /* One display list is enough while the previous graphics tasks are complete. */
 static Gfx displayList[64];
 static OSTime lastRetrace;
+static u16 previousButtons;
 
 static void onRetrace(u32 pendingTasks);
 
@@ -25,6 +26,31 @@ mainproc(void *unused)
   nuGfxDisplayOn();
 }
 
+/* Update the console overlay once per rendered frame. */
+static void
+drawHud(void)
+{
+  nuDebConClear(0);
+  nuDebConTextPos(0, 16, 2);
+  nuDebConCPuts(0, "TODDE64");
+  nuDebConTextPos(0, 14, 3);
+  nuDebConCPuts(0, "LASER CHASE");
+  nuDebConTextPos(0, 2, 4);
+  nuDebConPrintf(0, "SCORE %04u", getScore());
+  nuDebConTextPos(0, 29, 4);
+  nuDebConPrintf(0, "TIME %02u", getTimeLeft());
+
+  if (getRoundState() == ROUND_READY) {
+    nuDebConTextPos(0, 13, 27);
+    nuDebConCPuts(0, "PRESS START");
+  } else if (getRoundState() == ROUND_OVER) {
+    nuDebConTextPos(0, 15, 26);
+    nuDebConCPuts(0, "ROUND OVER");
+    nuDebConTextPos(0, 13, 27);
+    nuDebConCPuts(0, "PRESS START");
+  }
+}
+
 /* NuSystem calls this function at vertical retrace.
  * Wait for both tasks from the previous frame before reusing the display list.
  */
@@ -36,17 +62,21 @@ onRetrace(u32 pendingTasks)
    */
   const OSTime now = osGetTime();
   const u64 elapsed = OS_CYCLES_TO_USEC(now - lastRetrace);
-  /* Avoid a large movement step if the application has been stalled. */
-  const u32 microseconds = elapsed > 100000 ? 100000 : (u32)elapsed;
-  const f32 seconds = microseconds / 1000000.0F;
   lastRetrace = now;
 
   OSContPad pad;
   nuContDataGet(&pad, 0);
-  if (pad.errno == 0) {
-    updateScene(pad.stick_x, pad.stick_y, seconds);
+  const u16 buttons = pad.errno == 0 ? pad.button : 0;
+  const u16 pressed = buttons & ~previousButtons;
+  previousButtons = buttons;
+
+  /* Start only on a new button press, not while the button is held down. */
+  if ((pressed & START_BUTTON) && getRoundState() != ROUND_PLAYING) {
+    startRound();
+  } else if (pad.errno == 0) {
+    updateScene(pad.stick_x, pad.stick_y, elapsed);
   } else {
-    updateScene(0, 0, seconds);
+    updateScene(0, 0, elapsed);
   }
 
   /* Only change graphics data once both previous tasks have finished. */
@@ -83,12 +113,6 @@ onRetrace(u32 pendingTasks)
 
   /* Submit the scene, then draw the console text and present the frame. */
   nuGfxTaskStart(displayList, (u32)(commands - displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX2, NU_SC_NOSWAPBUFFER);
-  nuDebConClear(0);
-  nuDebConTextPos(0, 16, 2);
-  nuDebConCPuts(0, "TODDE64");
-  nuDebConTextPos(0, 14, 3);
-  nuDebConCPuts(0, "LASER CHASE");
-  nuDebConTextPos(0, 2, 4);
-  nuDebConPrintf(0, "SCORE %04u", getScore());
+  drawHud();
   nuDebConDisp(NU_SC_SWAPBUFFER);
 }

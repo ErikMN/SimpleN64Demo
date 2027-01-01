@@ -33,6 +33,11 @@
 
 /* Todde moves along the floor at up to 180 centimeters per second. */
 #define TODDE_SPEED 180.0F
+#define TODDE_START_X 0.0F
+#define TODDE_START_Z 70.0F
+
+/* Track the round in microseconds so its duration is independent of the video refresh rate. */
+#define ROUND_DURATION (30U * 1000000U)
 
 /* Todde's physical body is smaller than the camera-facing sprite. */
 #define TODDE_RADIUS 20.0F
@@ -101,9 +106,11 @@ static Mtx projection;
 static Mtx view;
 static u16 perspectiveNorm;
 static f32 camera[4][4];
-static f32 toddeX = 0.0F;
-static f32 toddeZ = 70.0F;
+static f32 toddeX = TODDE_START_X;
+static f32 toddeZ = TODDE_START_Z;
 static unsigned score;
+static u32 remainingTime = ROUND_DURATION;
+static RoundState roundState = ROUND_READY;
 
 /* The N64 viewport represents screen coordinates in quarter-pixel units. */
 static Vp viewport = {
@@ -344,10 +351,41 @@ moveTodde(s8 stickX, s8 stickY, f32 seconds)
   updateToddeAnimation(movedX * camera[0][0] + movedZ * camera[2][0], movedX * camera[2][0] - movedZ * camera[0][0]);
 }
 
-/* Advance the laser and Todde before checking whether he caught the dot. */
+/******************************************************************************/
+
+/* Reset the game without rebuilding the room or its display lists. */
 void
-updateScene(s8 stickX, s8 stickY, f32 seconds)
+startRound(void)
 {
+  toddeX = TODDE_START_X;
+  toddeZ = TODDE_START_Z;
+  score = 0;
+  remainingTime = ROUND_DURATION;
+  updateToddeAnimation(0.0F, 0.0F);
+  initLaser();
+  roundState = ROUND_PLAYING;
+}
+
+/* Advance the round timer before updating movement and checking for a catch. */
+void
+updateScene(s8 stickX, s8 stickY, u64 elapsed)
+{
+  if (roundState != ROUND_PLAYING) {
+    return;
+  }
+
+  if (elapsed >= remainingTime) {
+    remainingTime = 0;
+    roundState = ROUND_OVER;
+    updateToddeAnimation(0.0F, 0.0F);
+    return;
+  }
+
+  remainingTime -= (u32)elapsed;
+
+  /* Limit movement after a stall without extending the duration of the round. */
+  const u32 microseconds = elapsed > 100000 ? 100000 : (u32)elapsed;
+  const f32 seconds = microseconds / 1000000.0F;
   updateLaser(seconds);
   moveTodde(stickX, stickY, seconds);
 
@@ -356,11 +394,26 @@ updateScene(s8 stickX, s8 stickY, f32 seconds)
   }
 }
 
+RoundState
+getRoundState(void)
+{
+  return roundState;
+}
+
 unsigned
 getScore(void)
 {
   return score;
 }
+
+/* Round up so the display does not show zero while a fraction of a second remains. */
+unsigned
+getTimeLeft(void)
+{
+  return (remainingTime + 999999) / 1000000;
+}
+
+/******************************************************************************/
 
 Gfx *
 drawScene(Gfx *commands)
