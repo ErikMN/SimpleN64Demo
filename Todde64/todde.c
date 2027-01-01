@@ -11,11 +11,14 @@
 #define SIT_FIRST_FRAME (1 + RUN_FRAME_COUNT)
 #define FRONT_FIRST_FRAME (SIT_FIRST_FRAME + SIT_FRAME_COUNT)
 #define BACK_FIRST_FRAME (FRONT_FIRST_FRAME + RUN_FRAME_COUNT)
-#define FRAME_COUNT (BACK_FIRST_FRAME + RUN_FRAME_COUNT)
+#define POUNCE_FRAME_COUNT 2
+#define POUNCE_FIRST_FRAME (BACK_FIRST_FRAME + RUN_FRAME_COUNT)
+#define FRAME_COUNT (POUNCE_FIRST_FRAME + 3 * POUNCE_FRAME_COUNT)
 #define RUN_FRAME_DISTANCE 18.0F
 #define STAND_FRAME 1
 #define SIT_DELAY 1.0F
 #define SIT_FRAME_TIME 0.1F
+#define POUNCE_FRAME_TIME 0.12F
 
 /* The size of Todde in world centimeters. */
 #define TODDE_SIZE 75.0F
@@ -52,6 +55,14 @@ static const u16 directionTexture[] __attribute__((aligned(8))) = {
 _Static_assert(sizeof(directionTexture) == 2 * RUN_FRAME_COUNT * sizeof(idleTexture),
                "Todde directional texture does not match the number of frames");
 
+/* Each direction has an airborne pose followed by a landing pose, ordered side, front, rear. */
+static const u16 pounceTexture[] __attribute__((aligned(8))) = {
+#include "assets/todde-pounce.inc"
+};
+
+_Static_assert(sizeof(pounceTexture) == 3 * POUNCE_FRAME_COUNT * sizeof(idleTexture),
+               "Todde pounce texture does not match the number of frames");
+
 typedef enum { FACE_RIGHT, FACE_LEFT, FACE_FRONT, FACE_BACK } FacingDirection;
 
 static Vtx spriteVertices[STRIP_COUNT][4];
@@ -63,6 +74,7 @@ static f32 runDistance;
 static f32 idleSeconds;
 static f32 sitProgress = SIT_FRAME_COUNT + 1;
 static FacingDirection facing = FACE_RIGHT;
+static f32 pounceTime;
 
 /******************************************************************************/
 
@@ -171,6 +183,10 @@ initTodde(void)
     buildSpriteCommands(spriteCommands[FRONT_FIRST_FRAME + frame],
                         directionTexture + frame * SPRITE_WIDTH * SPRITE_HEIGHT);
   }
+  for (unsigned frame = 0; frame < 3 * POUNCE_FRAME_COUNT; ++frame) {
+    buildSpriteCommands(spriteCommands[POUNCE_FIRST_FRAME + frame],
+                        pounceTexture + frame * SPRITE_WIDTH * SPRITE_HEIGHT);
+  }
 }
 
 /* Return to the original sitting pose at the beginning or end of a round. */
@@ -182,6 +198,14 @@ resetToddeAnimation(void)
   idleSeconds = 0.0F;
   sitProgress = SIT_FRAME_COUNT + 1;
   facing = FACE_RIGHT;
+  pounceTime = 0.0F;
+}
+
+/* Start a short visual reaction to catching the laser, without interrupting movement. */
+void
+pounceTodde(void)
+{
+  pounceTime = POUNCE_FRAME_COUNT * POUNCE_FRAME_TIME;
 }
 
 /* Move through the sitting poses in either direction, one pose per SIT_FRAME_TIME seconds.
@@ -231,6 +255,8 @@ updateFacing(f32 right, f32 forward)
 void
 updateToddeAnimation(f32 right, f32 forward, f32 seconds)
 {
+  pounceTime = pounceTime > seconds ? pounceTime - seconds : 0.0F;
+
   const f32 distance = sqrtf(right * right + forward * forward);
   if (distance == 0.0F) {
     runDistance = 0.0F;
@@ -264,6 +290,17 @@ updateToddeAnimation(f32 right, f32 forward, f32 seconds)
 static unsigned
 getSpriteFrame(void)
 {
+  /* The pounce temporarily takes priority over the normal running or sitting pose. */
+  if (pounceTime > 0.0F) {
+    unsigned first = POUNCE_FIRST_FRAME;
+    if (facing == FACE_FRONT) {
+      first += POUNCE_FRAME_COUNT;
+    } else if (facing == FACE_BACK) {
+      first += 2 * POUNCE_FRAME_COUNT;
+    }
+    return first + (pounceTime > POUNCE_FRAME_TIME ? 0 : 1);
+  }
+
   if (animationFrame >= STAND_FRAME && animationFrame <= RUN_FRAME_COUNT) {
     if (facing == FACE_FRONT) {
       return FRONT_FIRST_FRAME + animationFrame - STAND_FRAME;
@@ -280,7 +317,8 @@ Gfx *
 drawTodde(Gfx *commands, const f32 camera[4][4], f32 x, f32 z)
 {
   /* Update the vertices for Todde's current position and reuse the sprite display list. */
-  buildBillboard(camera, x, z, animationFrame != 0 && facing == FACE_LEFT);
-  gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(spriteCommands[getSpriteFrame()]));
+  const unsigned frame = getSpriteFrame();
+  buildBillboard(camera, x, z, frame != 0 && facing == FACE_LEFT);
+  gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(spriteCommands[frame]));
   return commands;
 }

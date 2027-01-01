@@ -442,6 +442,7 @@ updateRound(s8 stickX, s8 stickY, u64 elapsed, f32 seconds)
 
   if (catchLaser(toddeX, toddeZ)) {
     score += 100;
+    pounceTodde();
   }
 }
 
