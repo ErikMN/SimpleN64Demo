@@ -45,6 +45,8 @@ onRetrace(u32 pendingTasks)
   nuContDataGet(&pad, 0);
   if (pad.errno == 0) {
     updateScene(pad.stick_x, pad.stick_y, seconds);
+  } else {
+    updateScene(0, 0, seconds);
   }
 
   /* Only change graphics data once both previous tasks have finished. */

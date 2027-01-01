@@ -1,10 +1,14 @@
-/* Render Todde as a transparent, camera-facing sprite inside the 3D scene. */
+/* Animate Todde and render him as a transparent, camera-facing sprite inside the 3D scene. */
+#include <stdbool.h>
 #include "todde.h"
 
 #define SPRITE_WIDTH 64
 #define SPRITE_HEIGHT 64
 #define STRIP_HEIGHT 32
 #define STRIP_COUNT (SPRITE_HEIGHT / STRIP_HEIGHT)
+#define RUN_FRAME_COUNT 3
+#define FRAME_COUNT (1 + RUN_FRAME_COUNT)
+#define RUN_FRAME_DISTANCE 18.0F
 
 /* The size of Todde in world centimeters. */
 #define TODDE_SIZE 75.0F
@@ -17,8 +21,21 @@ static const u16 idleTexture[] __attribute__((aligned(8))) = {
 _Static_assert(sizeof(idleTexture) == SPRITE_WIDTH * SPRITE_HEIGHT * sizeof(u16),
                "Todde texture dimensions do not match its pixel data");
 
+/* Three consecutive 64 x 64 running poses are stored vertically in the sprite sheet. */
+static const u16 runTexture[] __attribute__((aligned(8))) = {
+#include "assets/todde-run.inc"
+};
+
+_Static_assert(sizeof(runTexture) == RUN_FRAME_COUNT * sizeof(idleTexture),
+               "Todde running texture does not match the number of frames");
+
 static Vtx spriteVertices[STRIP_COUNT][4];
-static Gfx spriteCommands[48];
+static Gfx spriteCommands[FRAME_COUNT][48];
+
+/* Frame zero is the sitting pose, followed by the three running poses. */
+static unsigned animationFrame;
+static f32 runDistance;
+static bool facingLeft;
 
 /******************************************************************************/
 
@@ -45,10 +62,12 @@ spriteVertex(const f32 camera[4][4], f32 worldX, f32 worldZ, f32 horizontal, f32
  * E -------- F   Bottom at floor level
  */
 static void
-buildBillboard(const f32 camera[4][4], f32 x, f32 z)
+buildBillboard(const f32 camera[4][4], f32 x, f32 z, bool mirror)
 {
   const f32 halfWidth = TODDE_SIZE / 2.0F;
-  const s16 right = (SPRITE_WIDTH - 1) * 32;
+  /* Flip the horizontal texture coordinates to face left without storing another sprite. */
+  const s16 left = mirror ? (SPRITE_WIDTH - 1) * 32 : 0;
+  const s16 right = mirror ? 0 : (SPRITE_WIDTH - 1) * 32;
   const s16 bottom = (STRIP_HEIGHT - 1) * 32;
 
   for (unsigned strip = 0; strip < STRIP_COUNT; ++strip) {
@@ -56,20 +75,19 @@ buildBillboard(const f32 camera[4][4], f32 x, f32 z)
     const f32 low = TODDE_SIZE * (STRIP_COUNT - strip - 1) / STRIP_COUNT;
     Vtx *vertices = spriteVertices[strip];
 
-    vertices[0] = spriteVertex(camera, x, z, -halfWidth, top, 0, 0);
+    vertices[0] = spriteVertex(camera, x, z, -halfWidth, top, left, 0);
     vertices[1] = spriteVertex(camera, x, z, halfWidth, top, right, 0);
     vertices[2] = spriteVertex(camera, x, z, halfWidth, low, right, bottom);
-    vertices[3] = spriteVertex(camera, x, z, -halfWidth, low, 0, bottom);
+    vertices[3] = spriteVertex(camera, x, z, -halfWidth, low, left, bottom);
   }
 }
 
 /******************************************************************************/
 
-void
-initTodde(void)
+/* Build one display list for each pose, sharing the same four vertices per strip. */
+static void
+buildSpriteCommands(Gfx *commands, const u16 *texture)
 {
-  Gfx *commands = spriteCommands;
-
   /* Draw only opaque sprite pixels and use the depth buffer to hide Todde behind furniture. */
   gDPPipeSync(commands++);
   gDPSetRenderMode(commands++, G_RM_AA_ZB_TEX_EDGE, G_RM_AA_ZB_TEX_EDGE2);
@@ -84,7 +102,7 @@ initTodde(void)
   gSPTexture(commands++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
 
   for (unsigned strip = 0; strip < STRIP_COUNT; ++strip) {
-    const u16 *pixels = idleTexture + strip * SPRITE_WIDTH * STRIP_HEIGHT;
+    const u16 *pixels = texture + strip * SPRITE_WIDTH * STRIP_HEIGHT;
     gDPPipeSync(commands++);
     gDPLoadTextureBlock(commands++,
                         OS_K0_TO_PHYSICAL(pixels),
@@ -112,11 +130,50 @@ initTodde(void)
   gSPEndDisplayList(commands++);
 }
 
+void
+initTodde(void)
+{
+  buildSpriteCommands(spriteCommands[0], idleTexture);
+  for (unsigned frame = 0; frame < RUN_FRAME_COUNT; ++frame) {
+    buildSpriteCommands(spriteCommands[frame + 1], runTexture + frame * SPRITE_WIDTH * SPRITE_HEIGHT);
+  }
+}
+
+/* Advance the running poses according to the actual distance moved, rather than the frame rate.
+ * Return to the sitting pose when Todde stops, including when a collision prevents movement.
+ */
+void
+updateToddeAnimation(f32 right, f32 forward)
+{
+  const f32 distance = sqrtf(right * right + forward * forward);
+  if (distance == 0.0F) {
+    animationFrame = 0;
+    runDistance = 0.0F;
+    return;
+  }
+
+  /* Keep the last left or right facing direction when moving straight into or out of the screen. */
+  if (right < -0.01F) {
+    facingLeft = true;
+  } else if (right > 0.01F) {
+    facingLeft = false;
+  }
+
+  if (animationFrame == 0) {
+    animationFrame = 1;
+  }
+  runDistance += distance;
+  while (runDistance >= RUN_FRAME_DISTANCE) {
+    runDistance -= RUN_FRAME_DISTANCE;
+    animationFrame = animationFrame == RUN_FRAME_COUNT ? 1 : animationFrame + 1;
+  }
+}
+
 Gfx *
 drawTodde(Gfx *commands, const f32 camera[4][4], f32 x, f32 z)
 {
   /* Update the vertices for Todde's current position and reuse the sprite display list. */
-  buildBillboard(camera, x, z);
-  gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(spriteCommands));
+  buildBillboard(camera, x, z, animationFrame != 0 && facingLeft);
+  gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(spriteCommands[animationFrame]));
   return commands;
 }

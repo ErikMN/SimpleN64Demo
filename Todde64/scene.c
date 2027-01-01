@@ -304,6 +304,7 @@ updateScene(s8 stickX, s8 stickY, f32 seconds)
   const f32 length = sqrtf(x * x + y * y);
 
   if (length <= STICK_DEADZONE) {
+    updateToddeAnimation(0.0F, 0.0F);
     return;
   }
 
@@ -322,6 +323,8 @@ updateScene(s8 stickX, s8 stickY, f32 seconds)
   /* Resolve each axis separately so Todde can slide along furniture instead of getting stuck.
    * Each movement step is smaller than his body width, even after a stalled frame.
    */
+  const f32 previousX = toddeX;
+  const f32 previousZ = toddeZ;
   const f32 nextX = clamp(toddeX + deltaX, ROOM_LEFT + TODDE_RADIUS, ROOM_RIGHT - TODDE_RADIUS);
   if (!kitchenBlocks(nextX, toddeZ, TODDE_RADIUS, TODDE_HEIGHT)) {
     toddeX = nextX;
@@ -331,6 +334,11 @@ updateScene(s8 stickX, s8 stickY, f32 seconds)
   if (!kitchenBlocks(toddeX, nextZ, TODDE_RADIUS, TODDE_HEIGHT)) {
     toddeZ = nextZ;
   }
+
+  /* Animate the movement that actually happened after resolving collisions. */
+  const f32 movedX = toddeX - previousX;
+  const f32 movedZ = toddeZ - previousZ;
+  updateToddeAnimation(movedX * camera[0][0] + movedZ * camera[2][0], movedX * camera[2][0] - movedZ * camera[0][0]);
 }
 
 Gfx *
