@@ -71,6 +71,15 @@ make docker-build-libultra-demo CONTAINER_RUNTIME=podman
 Open `SimpleN64Demo/SimpleN64Demo.n64` in an [emulator](https://n64.dev/#emulators) on your computer.
 The container writes the ROM to your checkout. It contains no emulators.
 
+On Apple Silicon (macOS 15 or later), run `make update-gopher64` to install Gopher64 in `~/Applications`.
+
+To launch Gopher64 or open a built ROM from the repository root:
+
+```bash
+open "$HOME/Applications/Gopher64.app"
+open -a "$HOME/Applications/Gopher64.app" SimpleN64Demo/SimpleN64Demo.n64
+```
+
 For NuSystem, run `make docker-build-nusys-demo` to create `SimpleN64DemoNusys/SimpleN64DemoNusys.n64`.\
 With Podman, add `CONTAINER_RUNTIME=podman` to every container command and run Make without `sudo`.
 

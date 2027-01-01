@@ -39,9 +39,9 @@ help:
 	@echo "  export-toolchain           : Use Docker or Podman to put the toolchain in n64chain/ for host builds"
 	@echo "  build-libultra-demo        : Build the libultra demo on the host"
 	@echo "  build-nusys-demo           : Build the NuSystem demo on the host"
-	@echo "  update-gopher64            : Update only Gopher64 in the host toolchain"
 	@echo
 	@echo "Other targets:"
+	@echo "  update-gopher64            : Install or update Gopher64 on the host"
 	@echo "  docker-list                : List the toolchain image"
 	@echo "  deps                       : [OPTIONAL] Install Linux host dependencies for Debian/Ubuntu/Fedora"
 	@echo "  manual                     : Open the online N64 manual"
@@ -61,11 +61,15 @@ check-container-runtime:
 export-toolchain: check-container-runtime
 	@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" ./tools/export-toolchain.sh
 
-# Update Gopher64 without rebuilding the host toolchain:
+# Install or update the native emulator without rebuilding the toolchain:
 .PHONY: update-gopher64
 update-gopher64:
+ifeq ($(OS),Darwin)
+	@./tools/install-gopher64.sh
+else
 	@test -d n64chain/tools/bin || { echo "No host toolchain found. Run 'make export-toolchain' first." >&2; exit 1; }
 	@./tools/install-gopher64.sh n64chain/tools/bin
+endif
 
 # Build the runnable toolchain image without exporting n64chain:
 .PHONY: docker-build-image
