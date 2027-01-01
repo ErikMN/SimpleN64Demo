@@ -15,6 +15,7 @@ typedef enum {
 
 void initScene(void);
 void startRound(void);
+void toggleCamera(void);
 void updateScene(s8 stickX, s8 stickY, u64 elapsed);
 RoundState getRoundState(void);
 unsigned getScore(void);

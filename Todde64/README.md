@@ -5,6 +5,7 @@ The aim is to chase a laser dot around a 3D kitchen as Todde the cat.
 
 Press Start to begin a 30-second round.
 Move Todde with the analog stick and catch the laser dot to earn 100 points.
+Press C-Up to switch between the overview and a closer camera that follows Todde.
 Press Start again after the round ends to play another round.
 
 ## Build and run

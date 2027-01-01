@@ -70,6 +70,10 @@ onRetrace(u32 pendingTasks)
   const u16 pressed = buttons & ~previousButtons;
   previousButtons = buttons;
 
+  if (pressed & U_CBUTTONS) {
+    toggleCamera();
+  }
+
   /* Start only on a new button press, not while the button is held down. */
   if ((pressed & START_BUTTON) && getRoundState() != ROUND_PLAYING) {
     startRound();
@@ -107,7 +111,14 @@ onRetrace(u32 pendingTasks)
   gDPFillRectangle(commands++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
   gDPPipeSync(commands++);
 
+  /* Keep the 3D scene out of the console's text areas, even when the camera zooms in. */
+  const u32 sceneBottom = getRoundState() == ROUND_PLAYING ? SCREEN_HEIGHT : SCREEN_HEIGHT - 32;
+  gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, 44, SCREEN_WIDTH, sceneBottom);
   commands = drawScene(commands);
+
+  /* Restore the full screen for the console overlay. */
+  gDPPipeSync(commands++);
+  gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
   gDPFullSync(commands++);
   gSPEndDisplayList(commands++);
 

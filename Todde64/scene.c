@@ -1,4 +1,5 @@
-/* Build and render the room, and update Todde's position within it. */
+/* Build and render the room, update its camera and manage the game round. */
+#include <stdbool.h>
 #include "scene.h"
 #include "kitchen.h"
 #include "laser.h"
@@ -38,6 +39,13 @@
 
 /* Track the round in microseconds so its duration is independent of the video refresh rate. */
 #define ROUND_DURATION (30U * 1000000U)
+
+/* Keep the same viewing angle when switching between the two camera modes. */
+#define OVERVIEW_X -120.0F
+#define OVERVIEW_Z 0.0F
+#define CAMERA_HEIGHT 70.0F
+#define FOLLOW_ZOOM 0.55F
+#define CAMERA_FOLLOW_SPEED 5.0F
 
 /* Todde's physical body is smaller than the camera-facing sprite. */
 #define TODDE_RADIUS 20.0F
@@ -106,6 +114,10 @@ static Mtx projection;
 static Mtx view;
 static u16 perspectiveNorm;
 static f32 camera[4][4];
+static f32 cameraX = OVERVIEW_X;
+static f32 cameraZ = OVERVIEW_Z;
+static f32 cameraZoom = 1.0F;
+static bool followCamera;
 static f32 toddeX = TODDE_START_X;
 static f32 toddeZ = TODDE_START_Z;
 static unsigned score;
@@ -274,6 +286,49 @@ buildWalls(void)
 
 /******************************************************************************/
 
+/* Update the view matrix from the current camera position and zoom.
+ * Both modes look down at the room from the same direction.
+ */
+static void
+buildCamera(void)
+{
+  guLookAtF(camera,
+            cameraX + 350.0F * cameraZoom,
+            CAMERA_HEIGHT + 530.0F * cameraZoom,
+            cameraZ + 800.0F * cameraZoom,
+            cameraX,
+            CAMERA_HEIGHT,
+            cameraZ,
+            0.0F,
+            1.0F,
+            0.0F);
+  guMtxF2L(camera, &view);
+}
+
+void
+toggleCamera(void)
+{
+  followCamera = !followCamera;
+}
+
+/* Move a fraction of the remaining distance toward the desired camera position each update.
+ * This makes the camera follow Todde smoothly rather than jump whenever he moves.
+ */
+static void
+updateCamera(f32 seconds)
+{
+  const f32 targetX = followCamera ? toddeX : OVERVIEW_X;
+  const f32 targetZ = followCamera ? toddeZ : OVERVIEW_Z;
+  const f32 targetZoom = followCamera ? FOLLOW_ZOOM : 1.0F;
+  const f32 blend = seconds * CAMERA_FOLLOW_SPEED;
+
+  cameraX += (targetX - cameraX) * blend;
+  cameraZ += (targetZ - cameraZ) * blend;
+  cameraZoom += (targetZoom - cameraZoom) * blend;
+}
+
+/******************************************************************************/
+
 void
 initScene(void)
 {
@@ -285,9 +340,7 @@ initScene(void)
    * Look into the room from above its open corner.
    */
   guPerspective(&projection, &perspectiveNorm, 48.0F, (float)SCREEN_WIDTH / SCREEN_HEIGHT, 30.0F, 2000.0F, 1.0F);
-  /* Keep the floating point camera matrix for constructing Todde's billboard. */
-  guLookAtF(camera, 230.0F, 600.0F, 800.0F, -120.0F, 70.0F, 0.0F, 0.0F, 1.0F, 0.0F);
-  guMtxF2L(camera, &view);
+  buildCamera();
   initTodde();
   initLaser();
 }
@@ -367,8 +420,8 @@ startRound(void)
 }
 
 /* Advance the round timer before updating movement and checking for a catch. */
-void
-updateScene(s8 stickX, s8 stickY, u64 elapsed)
+static void
+updateRound(s8 stickX, s8 stickY, u64 elapsed, f32 seconds)
 {
   if (roundState != ROUND_PLAYING) {
     return;
@@ -383,15 +436,23 @@ updateScene(s8 stickX, s8 stickY, u64 elapsed)
 
   remainingTime -= (u32)elapsed;
 
-  /* Limit movement after a stall without extending the duration of the round. */
-  const u32 microseconds = elapsed > 100000 ? 100000 : (u32)elapsed;
-  const f32 seconds = microseconds / 1000000.0F;
   updateLaser(seconds);
   moveTodde(stickX, stickY, seconds);
 
   if (catchLaser(toddeX, toddeZ)) {
     score += 100;
   }
+}
+
+void
+updateScene(s8 stickX, s8 stickY, u64 elapsed)
+{
+  /* Limit movement after a stall without extending the duration of the round. */
+  const u32 microseconds = elapsed > 100000 ? 100000 : (u32)elapsed;
+  const f32 seconds = microseconds / 1000000.0F;
+
+  updateRound(stickX, stickY, elapsed, seconds);
+  updateCamera(seconds);
 }
 
 RoundState
@@ -418,6 +479,9 @@ getTimeLeft(void)
 Gfx *
 drawScene(Gfx *commands)
 {
+  /* The previous graphics tasks are complete, so it is safe to replace the view matrix. */
+  buildCamera();
+
   /* Set the pipeline for opaque, untextured triangles with depth testing. */
   gDPSetCycleType(commands++, G_CYC_1CYCLE);
   gDPSetRenderMode(commands++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
