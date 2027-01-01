@@ -1,6 +1,7 @@
 /* Build and render the room, and update Todde's position within it. */
 #include "scene.h"
 #include "kitchen.h"
+#include "laser.h"
 #include "todde.h"
 
 /* World coordinates are in centimeters. X and Z span the floor, and Y points up. */
@@ -280,6 +281,7 @@ initScene(void)
   guLookAtF(camera, 230.0F, 600.0F, 800.0F, -120.0F, 70.0F, 0.0F, 0.0F, 1.0F, 0.0F);
   guMtxF2L(camera, &view);
   initTodde();
+  initLaser();
 }
 
 /* Keep a coordinate within the walkable floor. */
@@ -299,6 +301,8 @@ clamp(f32 value, f32 minimum, f32 maximum)
 void
 updateScene(s8 stickX, s8 stickY, f32 seconds)
 {
+  updateLaser(seconds);
+
   const f32 x = stickX;
   const f32 y = stickY;
   const f32 length = sqrtf(x * x + y * y);
@@ -361,5 +365,6 @@ drawScene(Gfx *commands)
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(floorCommands));
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(wallCommands));
   commands = drawKitchen(commands);
+  commands = drawLaser(commands);
   return drawTodde(commands, camera, toddeX, toddeZ);
 }
