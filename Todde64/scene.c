@@ -509,6 +509,7 @@ drawScene(Gfx *commands)
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(floorCommands));
   gSPDisplayList(commands++, OS_K0_TO_PHYSICAL(wallCommands));
   commands = drawKitchen(commands);
+  commands = drawToddeShadow(commands, toddeX, toddeZ);
   commands = drawLaser(commands);
   commands = drawPickup(commands);
   return drawTodde(commands, camera, toddeX, toddeZ);

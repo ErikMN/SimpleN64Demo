@@ -65,6 +65,7 @@ _Static_assert(sizeof(pounceTexture) == 3 * POUNCE_FRAME_COUNT * sizeof(idleText
 
 typedef enum { FACE_RIGHT, FACE_LEFT, FACE_FRONT, FACE_BACK } FacingDirection;
 
+static Vtx shadowVertices[9];
 static Vtx spriteVertices[STRIP_COUNT][4];
 static Gfx spriteCommands[FRAME_COUNT][48];
 
@@ -311,6 +312,37 @@ getSpriteFrame(void)
   }
 
   return animationFrame;
+}
+
+/* Draw a soft contact shadow using an octagon of translucent triangles.
+ * The center darkens the floor, and the alpha fades to zero at the edges.
+ * Depth testing hides the shadow behind furniture without changing the depth buffer.
+ */
+Gfx *
+drawToddeShadow(Gfx *commands, f32 x, f32 z)
+{
+  static const s16 offsets[8][2] = {
+    { -14, -14 }, { 0, -20 }, { 14, -14 }, { 20, 0 }, { 14, 14 }, { 0, 20 }, { -14, 14 }, { -20, 0 },
+  };
+
+  shadowVertices[0] = (Vtx) { .v = { .ob = { x, 2, z }, .cn = { 0, 0, 0, 180 } } };
+  for (unsigned i = 0; i < 8; ++i) {
+    shadowVertices[i + 1] = (Vtx) { .v = {
+                                        .ob = { x + offsets[i][0], 2, z + offsets[i][1] },
+                                        .cn = { 0, 0, 0, 0 },
+                                    } };
+  }
+
+  gDPPipeSync(commands++);
+  gDPSetRenderMode(commands++, G_RM_AA_ZB_XLU_SURF, G_RM_AA_ZB_XLU_SURF2);
+  gSPVertex(commands++, OS_K0_TO_PHYSICAL(shadowVertices), 9, 0);
+  gSP2Triangles(commands++, 0, 2, 1, 0, 0, 3, 2, 0);
+  gSP2Triangles(commands++, 0, 4, 3, 0, 0, 5, 4, 0);
+  gSP2Triangles(commands++, 0, 6, 5, 0, 0, 7, 6, 0);
+  gSP2Triangles(commands++, 0, 8, 7, 0, 0, 1, 8, 0);
+  gDPPipeSync(commands++);
+  gDPSetRenderMode(commands++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
+  return commands;
 }
 
 Gfx *
