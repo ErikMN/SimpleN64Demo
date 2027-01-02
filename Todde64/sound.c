@@ -7,6 +7,7 @@
 #define SAMPLE_RATE 24000
 #define LASER_SOUND_FRAMES (SAMPLE_RATE / 10)
 #define FISH_SOUND_FRAMES (2 * LASER_SOUND_FRAMES)
+#define ROUND_OVER_SOUND_FRAMES (SAMPLE_RATE / 5)
 #define TWO_PI 6.283185307F
 
 /* The audio interface reads interleaved signed 16-bit left and right samples from RAM.
@@ -14,11 +15,13 @@
  */
 static s16 laserSound[LASER_SOUND_FRAMES][2] __attribute__((aligned(8)));
 static s16 fishSound[FISH_SOUND_FRAMES][2] __attribute__((aligned(8)));
+static s16 roundOverSound[ROUND_OVER_SOUND_FRAMES][2] __attribute__((aligned(8)));
 static bool soundReady;
+static bool roundOverPending;
 
 /******************************************************************************/
 
-/* Fill a stereo buffer with a rising tone and a short volume envelope. */
+/* Fill a stereo buffer with a sweep between two frequencies and a short volume envelope. */
 static void
 generateChirp(s16 samples[][2], int frames, s32 rate, f32 startFrequency, f32 endFrequency)
 {
@@ -38,7 +41,7 @@ generateChirp(s16 samples[][2], int frames, s32 rate, f32 startFrequency, f32 en
   }
 }
 
-/* Generate both sounds once at startup, rather than calculating samples during gameplay. */
+/* Generate the sounds once at startup, rather than calculating samples during gameplay. */
 void
 initSound(void)
 {
@@ -53,21 +56,25 @@ initSound(void)
   generateChirp(fishSound, FISH_SOUND_FRAMES / 2, rate, 1000.0F, 1700.0F);
   generateChirp(fishSound + FISH_SOUND_FRAMES / 2, FISH_SOUND_FRAMES / 2, rate, 1400.0F, 2100.0F);
 
+  generateChirp(roundOverSound, ROUND_OVER_SOUND_FRAMES, rate, 850.0F, 280.0F);
+
   /* Write the generated samples to RAM before the audio DMA reads them. */
   osWritebackDCache(laserSound, sizeof(laserSound));
   osWritebackDCache(fishSound, sizeof(fishSound));
+  osWritebackDCache(roundOverSound, sizeof(roundOverSound));
   soundReady = true;
 }
 
 /* The audio interface can queue a second buffer while the first is playing.
  * This allows both effects to play if Todde catches the laser and fish together.
  */
-static void
+static bool
 playSound(void *samples, u32 size)
 {
   if (soundReady && !(osAiGetStatus() & AI_STATUS_FIFO_FULL)) {
-    osAiSetNextBuffer(samples, size);
+    return osAiSetNextBuffer(samples, size) == 0;
   }
+  return false;
 }
 
 void
@@ -80,4 +87,20 @@ void
 playFishSound(void)
 {
   playSound(fishSound, sizeof(fishSound));
+}
+
+/* If both audio buffers are occupied, retry the round-over sound on the next retrace. */
+void
+playRoundOverSound(void)
+{
+  roundOverPending = soundReady && !playSound(roundOverSound, sizeof(roundOverSound));
+}
+
+/* Do not submit a delayed round-over sound after a new round has started. */
+void
+updateSound(bool roundOver)
+{
+  if (roundOverPending && (!roundOver || playSound(roundOverSound, sizeof(roundOverSound)))) {
+    roundOverPending = false;
+  }
 }

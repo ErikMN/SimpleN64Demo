@@ -482,6 +482,7 @@ updateRound(s8 stickX, s8 stickY, u64 elapsed, f32 seconds)
   if (elapsed >= remainingTime) {
     remainingTime = 0;
     roundState = ROUND_OVER;
+    playRoundOverSound();
     resetToddeAnimation();
     return;
   }

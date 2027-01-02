@@ -143,6 +143,7 @@ onRetrace(u32 pendingTasks)
   const u64 elapsed = OS_CYCLES_TO_USEC(now - lastRetrace);
   lastRetrace = now;
   updateControls(elapsed);
+  updateSound(getRoundState() == ROUND_OVER);
 
   /* Only change graphics data once the previous graphics task has finished. */
   if (pendingTasks != 0) {
