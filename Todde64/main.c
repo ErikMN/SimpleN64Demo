@@ -47,7 +47,7 @@ onRetrace(u32 pendingTasks)
   const u16 pressed = buttons & ~previousButtons;
   previousButtons = buttons;
 
-  if (pressed & U_CBUTTONS) {
+  if ((pressed & U_CBUTTONS) && getRoundState() != ROUND_READY) {
     cycleCamera();
   }
 
@@ -65,7 +65,7 @@ onRetrace(u32 pendingTasks)
     updateScene(0, 0, elapsed);
   }
 
-  /* Only change graphics data once both previous tasks have finished. */
+  /* Only change graphics data once the previous graphics task has finished. */
   if (pendingTasks != 0) {
     return;
   }
@@ -94,8 +94,10 @@ onRetrace(u32 pendingTasks)
   gDPPipeSync(commands++);
 
   /* Keep the 3D scene out of the HUD text areas, even when the camera zooms in. */
-  const u32 sceneBottom = getRoundState() == ROUND_PLAYING ? SCREEN_HEIGHT : SCREEN_HEIGHT - 32;
-  gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, 44, SCREEN_WIDTH, sceneBottom);
+  const RoundState state = getRoundState();
+  const u32 sceneTop = state == ROUND_READY ? 52 : 44;
+  const u32 sceneBottom = state == ROUND_PLAYING ? SCREEN_HEIGHT : SCREEN_HEIGHT - 32;
+  gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, sceneTop, SCREEN_WIDTH, sceneBottom);
   commands = drawScene(commands);
 
   gDPFullSync(commands++);

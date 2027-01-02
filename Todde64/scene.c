@@ -299,13 +299,19 @@ buildWalls(void)
 static void
 buildCamera(void)
 {
+  /* Frame Todde closely on the title screen without changing the gameplay camera. */
+  const bool title = roundState == ROUND_READY;
+  const f32 focusX = title ? toddeX : cameraX;
+  const f32 focusZ = title ? toddeZ : cameraZ;
+  const f32 zoom = title ? 0.32F : cameraZoom;
+
   guLookAtF(camera,
-            cameraX + 350.0F * cameraZoom,
-            CAMERA_HEIGHT + 530.0F * cameraZoom,
-            cameraZ + 800.0F * cameraZoom,
-            cameraX,
+            focusX + 350.0F * zoom,
+            CAMERA_HEIGHT + 530.0F * zoom,
+            focusZ + 800.0F * zoom,
+            focusX,
             CAMERA_HEIGHT,
-            cameraZ,
+            focusZ,
             0.0F,
             1.0F,
             0.0F);

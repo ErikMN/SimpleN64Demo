@@ -67,18 +67,52 @@ static RoundState hudRoundState;
 
 /* The five low bits of each glyph row represent pixels from left to right. */
 static void
-drawText(volatile u16 *pixels, int column, int row, const char *text, u16 color)
+drawGlyphRow(volatile u16 *pixels, u8 bits, int scale, u16 color)
 {
-  const int y = row * CELL_SIZE;
-  for (int x = column * CELL_SIZE; *text && x + GLYPH_WIDTH <= SCREEN_WIDTH; ++text, x += CELL_SIZE) {
-    const u8 *glyph = glyphs[(u8)*text & 0x7f];
-    for (int dy = 0; dy < GLYPH_HEIGHT; ++dy) {
-      for (int dx = 0; dx < GLYPH_WIDTH; ++dx) {
-        if (glyph[dy] & (1 << (GLYPH_WIDTH - 1 - dx))) {
-          pixels[(y + dy) * SCREEN_WIDTH + x + dx] = color;
-        }
+  for (int dx = 0; dx < GLYPH_WIDTH; ++dx) {
+    if (bits & (1 << (GLYPH_WIDTH - 1 - dx))) {
+      for (int i = 0; i < scale; ++i) {
+        pixels[dx * scale + i] = color;
       }
     }
+  }
+}
+
+/* Draw text at pixel coordinates, enlarging each bitmap pixel into a square when needed. */
+static void
+drawText(volatile u16 *pixels, int x, int y, int scale, const char *text, u16 color)
+{
+  for (; *text && x + GLYPH_WIDTH * scale <= SCREEN_WIDTH; ++text, x += CELL_SIZE * scale) {
+    const u8 *glyph = glyphs[(u8)*text & 0x7f];
+    for (int dy = 0; dy < GLYPH_HEIGHT; ++dy) {
+      for (int i = 0; i < scale; ++i) {
+        drawGlyphRow(pixels + (y + dy * scale + i) * SCREEN_WIDTH + x, glyph[dy], scale, color);
+      }
+    }
+  }
+}
+
+/* Show the title above the close-up of Todde before the first round starts. */
+static void
+drawTitle(volatile u16 *pixels)
+{
+  drawText(pixels, 80, 16, 3, "TODDE64", TEXT_GOLD);
+  drawText(pixels, 117, 40, 1, "LASER CHASE", TEXT_WHITE);
+  drawText(pixels, 75, 210, 2, "PRESS START", TEXT_CYAN);
+}
+
+/* Keep the score and timer visible during gameplay and after the round ends. */
+static void
+drawGameHud(volatile u16 *pixels)
+{
+  drawText(pixels, 128, 16, 1, "TODDE64", TEXT_GOLD);
+  drawText(pixels, 112, 24, 1, "LASER CHASE", TEXT_WHITE);
+  drawText(pixels, 16, 32, 1, scoreText, TEXT_CYAN);
+  drawText(pixels, 232, 32, 1, timeText, TEXT_GOLD);
+
+  if (hudRoundState == ROUND_OVER) {
+    drawText(pixels, 120, 208, 1, "ROUND OVER", TEXT_WHITE);
+    drawText(pixels, 104, 216, 1, "PRESS START", TEXT_GOLD);
   }
 }
 
@@ -101,16 +135,10 @@ presentHud(void *gfxTask)
   const NUScTask *task = gfxTask;
   volatile u16 *pixels = OS_PHYSICAL_TO_K1(OS_K0_TO_PHYSICAL(task->framebuffer));
 
-  drawText(pixels, 16, 2, "TODDE64", TEXT_GOLD);
-  drawText(pixels, 14, 3, "LASER CHASE", TEXT_WHITE);
-  drawText(pixels, 2, 4, scoreText, TEXT_CYAN);
-  drawText(pixels, 29, 4, timeText, TEXT_GOLD);
-
-  if (hudRoundState == ROUND_OVER) {
-    drawText(pixels, 15, 26, "ROUND OVER", TEXT_WHITE);
-  }
-  if (hudRoundState != ROUND_PLAYING) {
-    drawText(pixels, 13, 27, "PRESS START", TEXT_GOLD);
+  if (hudRoundState == ROUND_READY) {
+    drawTitle(pixels);
+  } else {
+    drawGameHud(pixels);
   }
 
   nuGfxSwapCfb(gfxTask);
