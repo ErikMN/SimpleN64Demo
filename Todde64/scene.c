@@ -129,6 +129,9 @@ static CameraMode cameraMode = CAMERA_FAR;
 static f32 toddeX = TODDE_START_X;
 static f32 toddeZ = TODDE_START_Z;
 static unsigned score;
+/* Keep the best completed round until the game is restarted. */
+static unsigned bestScore;
+static bool newRecord;
 static u32 remainingTime = ROUND_DURATION;
 static RoundState roundState = ROUND_READY;
 
@@ -434,6 +437,7 @@ resetRound(void)
   toddeX = TODDE_START_X;
   toddeZ = TODDE_START_Z;
   score = 0;
+  newRecord = false;
   remainingTime = ROUND_DURATION;
   resetToddeAnimation();
   initLaser();
@@ -482,6 +486,10 @@ updateRound(s8 stickX, s8 stickY, u64 elapsed, f32 seconds)
   if (elapsed >= remainingTime) {
     remainingTime = 0;
     roundState = ROUND_OVER;
+    newRecord = score > bestScore;
+    if (newRecord) {
+      bestScore = score;
+    }
     playRoundOverSound();
     resetToddeAnimation();
     return;
@@ -527,6 +535,18 @@ unsigned
 getScore(void)
 {
   return score;
+}
+
+unsigned
+getBestScore(void)
+{
+  return bestScore;
+}
+
+bool
+isNewRecord(void)
+{
+  return newRecord;
 }
 
 /* Round up so the display does not show zero while a fraction of a second remains. */

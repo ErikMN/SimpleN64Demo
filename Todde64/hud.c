@@ -61,8 +61,10 @@ static const u8 glyphs[128][GLYPH_HEIGHT] = {
 /* clang-format on */
 
 static char scoreText[17];
+static char bestText[16];
 static char timeText[16];
 static RoundState hudRoundState;
+static bool hudNewRecord;
 static PauseMenu hudPauseMenu;
 
 /******************************************************************************/
@@ -103,17 +105,22 @@ drawTitle(volatile u16 *pixels)
   drawText(pixels, 75, 210, 2, "PRESS START", TEXT_CYAN);
 }
 
-/* Keep the score and timer visible during gameplay and after the round ends. */
+/* Keep the scores and timer visible during gameplay and after the round ends. */
 static void
 drawGameHud(volatile u16 *pixels)
 {
   drawText(pixels, 128, 16, 1, "TODDE64", TEXT_GOLD);
   drawText(pixels, 112, 24, 1, "LASER CHASE", TEXT_WHITE);
   drawText(pixels, 16, 32, 1, scoreText, TEXT_CYAN);
+  drawText(pixels, 126, 32, 1, bestText, TEXT_WHITE);
   drawText(pixels, 232, 32, 1, timeText, TEXT_GOLD);
 
   if (hudRoundState == ROUND_OVER) {
-    drawText(pixels, 120, 208, 1, "ROUND OVER", TEXT_WHITE);
+    if (hudNewRecord) {
+      drawText(pixels, 66, 208, 1, "ROUND OVER - NEW RECORD!", TEXT_GOLD);
+    } else {
+      drawText(pixels, 120, 208, 1, "ROUND OVER", TEXT_WHITE);
+    }
     drawText(pixels, 104, 216, 1, "PRESS START", TEXT_GOLD);
   }
 }
@@ -164,8 +171,10 @@ void
 prepareHud(PauseMenu menu)
 {
   sprintf(scoreText, "SCORE %04u", getScore());
+  sprintf(bestText, "BEST %04u", getBestScore());
   sprintf(timeText, "TIME %02u", getTimeLeft());
   hudRoundState = getRoundState();
+  hudNewRecord = isNewRecord();
   hudPauseMenu = menu;
 }
 

@@ -14,6 +14,7 @@ How to play shows the controls and objectives while the round is paused.
 Press B to return to the pause menu or Start to resume directly.
 Quit returns to the title screen.
 Press Start again after the round ends to play another round.
+The best completed round is remembered until the game is restarted.
 
 ## Build and run
 
