@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "hud.h"
 #include "sound.h"
+#include "title.h"
 
 /* One display list is enough while the previous graphics tasks are complete. */
 static Gfx displayList[64];
@@ -37,6 +38,7 @@ mainproc(void *unused)
   nuContInit();
   initSound();
   initScene();
+  initTitleScreen();
   lastRetrace = osGetTime();
   nuGfxFuncSet(onRetrace);
   nuGfxDisplayOn();
@@ -151,36 +153,42 @@ onRetrace(u32 pendingTasks)
   }
 
   Gfx *commands = displayList;
-  const u32 color = GPACK_RGBA5551(32, 40, 56, 1);
-  const u32 depth = GPACK_ZDZ(G_MAXFBZ, 0);
-
-  /* Fill mode writes two 16-bit pixels per 32-bit word. */
+  const RoundState state = getRoundState();
   gSPSegment(commands++, 0, 0);
   gDPPipeSync(commands++);
-  gDPSetCycleType(commands++, G_CYC_FILL);
   gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
-  /* Treat the depth buffer as a color image to clear it to the farthest depth. */
-  gDPSetDepthImage(commands++, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
-  gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
-  gDPSetFillColor(commands++, (depth << 16) | depth);
-  gDPFillRectangle(commands++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
-  gDPPipeSync(commands++);
+  if (state == ROUND_READY) {
+    /* The title covers the entire color buffer, so no room or depth buffer is needed. */
+    gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, osVirtualToPhysical(nuGfxCfb_ptr));
+    commands = drawTitleScreen(commands);
+  } else {
+    const u32 color = GPACK_RGBA5551(32, 40, 56, 1);
+    const u32 depth = GPACK_ZDZ(G_MAXFBZ, 0);
 
-  /* Clear the current back buffer before drawing the scene. */
-  gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, osVirtualToPhysical(nuGfxCfb_ptr));
-  gDPSetFillColor(commands++, (color << 16) | color);
-  gDPFillRectangle(commands++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
-  gDPPipeSync(commands++);
+    /* Fill mode writes two 16-bit pixels per 32-bit word. */
+    gDPSetCycleType(commands++, G_CYC_FILL);
 
-  /* Keep the 3D scene out of the HUD text areas, even when the camera zooms in. */
-  const RoundState state = getRoundState();
-  const u32 sceneTop = state == ROUND_READY ? 52 : 44;
-  const u32 sceneBottom = state == ROUND_READY || state == ROUND_OVER ? SCREEN_HEIGHT - 32 : SCREEN_HEIGHT;
-  gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, sceneTop, SCREEN_WIDTH, sceneBottom);
-  commands = drawScene(commands);
-  if (state == ROUND_PAUSED) {
-    commands = drawPausePanel(commands, pauseMenu);
+    /* Treat the depth buffer as a color image to clear it to the farthest depth. */
+    gDPSetDepthImage(commands++, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
+    gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, OS_K0_TO_PHYSICAL(nuGfxZBuffer));
+    gDPSetFillColor(commands++, (depth << 16) | depth);
+    gDPFillRectangle(commands++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
+    gDPPipeSync(commands++);
+
+    /* Clear the current back buffer before drawing the scene. */
+    gDPSetColorImage(commands++, G_IM_FMT_RGBA, G_IM_SIZ_16b, SCREEN_WIDTH, osVirtualToPhysical(nuGfxCfb_ptr));
+    gDPSetFillColor(commands++, (color << 16) | color);
+    gDPFillRectangle(commands++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
+    gDPPipeSync(commands++);
+
+    /* Keep the 3D scene out of the HUD text areas, even when the camera zooms in. */
+    const u32 sceneBottom = state == ROUND_OVER ? SCREEN_HEIGHT - 32 : SCREEN_HEIGHT;
+    gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, 44, SCREEN_WIDTH, sceneBottom);
+    commands = drawScene(commands);
+    if (state == ROUND_PAUSED) {
+      commands = drawPausePanel(commands, pauseMenu);
+    }
   }
 
   gDPFullSync(commands++);

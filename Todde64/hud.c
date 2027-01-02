@@ -65,6 +65,7 @@ static char bestText[16];
 static char timeText[16];
 static RoundState hudRoundState;
 static bool hudNewRecord;
+static bool hudTitlePrompt;
 static PauseMenu hudPauseMenu;
 
 /******************************************************************************/
@@ -96,13 +97,13 @@ drawText(volatile u16 *pixels, int x, int y, int scale, const char *text, u16 co
   }
 }
 
-/* Show the title above the close-up of Todde before the first round starts. */
+/* Draw the blinking start prompt over the title artwork. */
 static void
 drawTitle(volatile u16 *pixels)
 {
-  drawText(pixels, 80, 16, 3, "TODDE64", TEXT_GOLD);
-  drawText(pixels, 117, 40, 1, "LASER CHASE", TEXT_WHITE);
-  drawText(pixels, 75, 210, 2, "PRESS START", TEXT_CYAN);
+  if (hudTitlePrompt) {
+    drawText(pixels, 75, 214, 2, "PRESS START", TEXT_CYAN);
+  }
 }
 
 /* Keep the scores and timer visible during gameplay and after the round ends. */
@@ -174,6 +175,7 @@ prepareHud(PauseMenu menu)
   sprintf(bestText, "BEST %04u", getBestScore());
   sprintf(timeText, "TIME %02u", getTimeLeft());
   hudRoundState = getRoundState();
+  hudTitlePrompt = hudRoundState == ROUND_READY && (osGetTime() / OS_USEC_TO_CYCLES(500000)) % 2 == 0;
   hudNewRecord = isNewRecord();
   hudPauseMenu = menu;
 }
