@@ -77,6 +77,11 @@ onRetrace(u32 pendingTasks)
   /* Start only on a new button press, not while the button is held down. */
   if ((pressed & START_BUTTON) && getRoundState() != ROUND_PLAYING) {
     startRound();
+  } else if (buttons & (U_JPAD | D_JPAD | L_JPAD | R_JPAD)) {
+    /* Treat the D-pad as full analog stick input to share movement and collision handling. */
+    const s8 x = (buttons & R_JPAD ? 64 : 0) - (buttons & L_JPAD ? 64 : 0);
+    const s8 y = (buttons & U_JPAD ? 64 : 0) - (buttons & D_JPAD ? 64 : 0);
+    updateScene(x, y, elapsed);
   } else if (pad.errno == 0) {
     updateScene(pad.stick_x, pad.stick_y, elapsed);
   } else {
