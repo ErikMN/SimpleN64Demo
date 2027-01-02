@@ -17,24 +17,38 @@ const ROM_START: usize = crate::rom::CODE_START;
 const INITIALIZED_SECTIONS: [&str; 4] = [".text", ".data", ".rodata", ".sdata"];
 
 pub fn emit(spec: &Spec<'_>, root: Option<&str>) -> Result<Layout, String> {
+    const STARTUP_OBJECT: &str = "startup.o";
     const RAW_OBJECT: &str = "raw.o";
-    let layout = emit_with_startup(spec, root, "startup.o", RAW_OBJECT)?;
-    if !layout.raw_assembly.is_empty() {
-        // The standalone commands share an output name. Unlike build, they do not have a
-        // private scratch directory to keep the generated object separate from spec inputs.
-        let generated = resolved_path(RAW_OBJECT);
-        for block in single_wave(spec)?.segments {
-            for include in &block.includes {
-                let input = object_path(include.name, root)?;
-                if resolved_path(&input) == generated {
-                    return Err(block.error_at(
-                        include.location,
-                        format_args!(
-                            "input {input:?} conflicts with generated RAW object {RAW_OBJECT}"
-                        ),
-                    ));
-                }
-            }
+    let wave = single_wave(spec)?;
+    let layout = emit_wave(
+        &wave,
+        root,
+        STARTUP_OBJECT,
+        RAW_OBJECT,
+        None,
+        StartupPlacement::Compact,
+        false,
+    )?;
+
+    // The standalone script expects generated objects in the working directory.
+    // A normal build keeps them separate from spec inputs in a private directory.
+    let startup = resolved_path(STARTUP_OBJECT);
+    let raw = resolved_path(RAW_OBJECT);
+    for block in wave.segments {
+        for include in &block.includes {
+            let input = object_path(include.name, root)?;
+            let path = resolved_path(&input);
+            let generated = if path == startup {
+                format!("startup object {STARTUP_OBJECT}")
+            } else if !layout.raw_assembly.is_empty() && path == raw {
+                format!("RAW object {RAW_OBJECT}")
+            } else {
+                continue;
+            };
+            return Err(block.error_at(
+                include.location,
+                format_args!("input {input:?} conflicts with generated {generated}"),
+            ));
         }
     }
     Ok(layout)
@@ -120,23 +134,6 @@ impl<'a> WaveRom<'a> {
         (self.rom_end.is_none() && !self.other_wave_symbols.is_empty())
             .then_some(self.other_wave_symbols)
     }
-}
-
-pub fn emit_with_startup(
-    spec: &Spec<'_>,
-    root: Option<&str>,
-    startup: &str,
-    raw_object: &str,
-) -> Result<Layout, String> {
-    emit_wave(
-        &single_wave(spec)?,
-        root,
-        startup,
-        raw_object,
-        None,
-        StartupPlacement::Compact,
-        false,
-    )
 }
 
 pub fn emit_wave(

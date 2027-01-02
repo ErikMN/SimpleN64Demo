@@ -141,15 +141,21 @@ fn accepts_single_token_names_and_paths_from_macros() {
 }
 
 #[test]
-fn rejects_standalone_raw_object_collisions_without_printing_output() {
-    for command in ["emit-linker-script", "emit-raw"] {
-        let result = run(command, "raw-object-collision.spec", &[]);
-        assert!(!result.status.success());
-        assert!(result.stdout.is_empty());
-        assert!(
-            String::from_utf8_lossy(&result.stderr)
-                .contains("conflicts with generated RAW object raw.o")
-        );
+fn rejects_standalone_object_collisions_without_printing_output() {
+    for (spec, conflict) in [
+        (
+            "startup-object-collision.spec",
+            "generated startup object startup.o",
+        ),
+        ("raw-object-collision.spec", "generated RAW object raw.o"),
+    ] {
+        for command in ["emit-linker-script", "emit-raw"] {
+            let result = run(command, spec, &[]);
+            assert!(!result.status.success(), "{command} {spec}");
+            assert!(result.stdout.is_empty());
+            let error = String::from_utf8_lossy(&result.stderr);
+            assert!(error.contains(conflict), "{error}");
+        }
     }
 }
 
