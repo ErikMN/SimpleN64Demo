@@ -427,8 +427,8 @@ moveTodde(s8 stickX, s8 stickY, f32 seconds)
 /******************************************************************************/
 
 /* Reset the game without rebuilding the room or its display lists. */
-void
-startRound(void)
+static void
+resetRound(void)
 {
   toddeX = TODDE_START_X;
   toddeZ = TODDE_START_Z;
@@ -437,7 +437,37 @@ startRound(void)
   resetToddeAnimation();
   initLaser();
   initPickup();
+}
+
+void
+startRound(void)
+{
+  resetRound();
   roundState = ROUND_PLAYING;
+}
+
+void
+pauseRound(void)
+{
+  roundState = ROUND_PAUSED;
+}
+
+void
+resumeRound(void)
+{
+  roundState = ROUND_PLAYING;
+}
+
+/* Restore the initial game and camera when leaving a round. */
+void
+returnToTitle(void)
+{
+  resetRound();
+  cameraMode = CAMERA_FAR;
+  cameraX = OVERVIEW_X;
+  cameraZ = OVERVIEW_Z;
+  cameraZoom = 1.0F;
+  roundState = ROUND_READY;
 }
 
 /* Advance the round timer before updating movement and checking for a catch. */

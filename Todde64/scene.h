@@ -11,10 +11,14 @@ typedef enum {
   ROUND_READY,
   ROUND_PLAYING,
   ROUND_OVER,
+  ROUND_PAUSED,
 } RoundState;
 
 void initScene(void);
 void startRound(void);
+void pauseRound(void);
+void resumeRound(void);
+void returnToTitle(void);
 void cycleCamera(void);
 void updateScene(s8 stickX, s8 stickY, u64 elapsed);
 RoundState getRoundState(void);

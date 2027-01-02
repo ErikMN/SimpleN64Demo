@@ -29,6 +29,7 @@ static const u8 glyphs[128][GLYPH_HEIGHT] = {
   ['8'] = { 0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e },
   ['9'] = { 0x0e, 0x11, 0x11, 0x0f, 0x01, 0x01, 0x0e },
   ['='] = { 0x00, 0x00, 0x1f, 0x00, 0x1f, 0x00, 0x00 },
+  ['>'] = { 0x10, 0x08, 0x04, 0x02, 0x04, 0x08, 0x10 },
   ['A'] = { 0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 },
   ['B'] = { 0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e },
   ['C'] = { 0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e },
@@ -62,6 +63,7 @@ static const u8 glyphs[128][GLYPH_HEIGHT] = {
 static char scoreText[17];
 static char timeText[16];
 static RoundState hudRoundState;
+static bool hudQuitSelected;
 
 /******************************************************************************/
 
@@ -116,13 +118,37 @@ drawGameHud(volatile u16 *pixels)
   }
 }
 
+/* Draw the menu background with the RDP after rendering the room. */
+Gfx *
+drawPausePanel(Gfx *commands)
+{
+  const u32 color = GPACK_RGBA5551(24, 32, 48, 1);
+  gDPPipeSync(commands++);
+  gDPSetCycleType(commands++, G_CYC_FILL);
+  gDPSetRenderMode(commands++, G_RM_NOOP, G_RM_NOOP2);
+  gDPSetFillColor(commands++, (color << 16) | color);
+  gDPFillRectangle(commands++, 70, 70, 249, 169);
+  return commands;
+}
+
+/* Draw menu text over the panel and indicate the selected option. */
+static void
+drawPauseMenu(volatile u16 *pixels)
+{
+  drawText(pixels, 115, 82, 2, "PAUSED", TEXT_CYAN);
+  drawText(pixels, 115, 110, 2, "RESUME", hudQuitSelected ? TEXT_WHITE : TEXT_GOLD);
+  drawText(pixels, 131, 140, 2, "QUIT", hudQuitSelected ? TEXT_GOLD : TEXT_WHITE);
+  drawText(pixels, 91, hudQuitSelected ? 140 : 110, 2, ">", TEXT_GOLD);
+}
+
 /* Snapshot the HUD before submitting its scene so it always matches the rendered frame. */
 void
-prepareHud(void)
+prepareHud(bool quitSelected)
 {
   sprintf(scoreText, "SCORE %04u", getScore());
   sprintf(timeText, "TIME %02u", getTimeLeft());
   hudRoundState = getRoundState();
+  hudQuitSelected = quitSelected;
 }
 
 /* NuSystem calls this after the RDP finishes the frame, just before presenting it.
@@ -139,6 +165,9 @@ presentHud(void *gfxTask)
     drawTitle(pixels);
   } else {
     drawGameHud(pixels);
+    if (hudRoundState == ROUND_PAUSED) {
+      drawPauseMenu(pixels);
+    }
   }
 
   nuGfxSwapCfb(gfxTask);

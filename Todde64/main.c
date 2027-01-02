@@ -1,4 +1,5 @@
 /* Start NuSystem, read the controller and render the Todde64 scene. */
+#include <stdbool.h>
 #include <nusys.h>
 
 #include "scene.h"
@@ -8,6 +9,7 @@
 static Gfx displayList[64];
 static OSTime lastRetrace;
 static u16 previousButtons;
+static bool quitSelected;
 
 static void onRetrace(u32 pendingTasks);
 
@@ -28,42 +30,88 @@ mainproc(void *unused)
   nuGfxDisplayOn();
 }
 
-/* NuSystem calls this function at vertical retrace.
- * Wait for the previous frame to finish before reusing the display list.
- */
+/* Use either the D-pad or analog stick to select a menu option. */
 static void
-onRetrace(u32 pendingTasks)
+updatePauseMenu(u16 pressed, s8 y)
 {
-  /* Update movement even when the previous frame is still rendering.
-   * Use elapsed time rather than assuming a fixed number of retraces per second.
-   */
-  const OSTime now = osGetTime();
-  const u64 elapsed = OS_CYCLES_TO_USEC(now - lastRetrace);
-  lastRetrace = now;
+  if (y > 32) {
+    quitSelected = false;
+  } else if (y < -32) {
+    quitSelected = true;
+  }
 
+  if (pressed & START_BUTTON) {
+    resumeRound();
+  } else if (pressed & A_BUTTON) {
+    if (quitSelected) {
+      returnToTitle();
+    } else {
+      resumeRound();
+    }
+  }
+}
+
+/* Read the controller and let the current round state determine what the controls do. */
+static void
+updateControls(u64 elapsed)
+{
   OSContPad pad;
   nuContDataGet(&pad, 0);
   const u16 buttons = pad.errno == 0 ? pad.button : 0;
   const u16 pressed = buttons & ~previousButtons;
   previousButtons = buttons;
 
-  if ((pressed & U_CBUTTONS) && getRoundState() != ROUND_READY) {
-    cycleCamera();
+  s8 x = 0;
+  s8 y = 0;
+  if (buttons & (U_JPAD | D_JPAD | L_JPAD | R_JPAD)) {
+    /* Treat the D-pad as full analog stick input. */
+    x = (buttons & R_JPAD ? 64 : 0) - (buttons & L_JPAD ? 64 : 0);
+    y = (buttons & U_JPAD ? 64 : 0) - (buttons & D_JPAD ? 64 : 0);
+  } else if (pad.errno == 0) {
+    x = pad.stick_x;
+    y = pad.stick_y;
   }
 
-  /* Start only on a new button press, not while the button is held down. */
-  if ((pressed & START_BUTTON) && getRoundState() != ROUND_PLAYING) {
-    startRound();
-  } else if (buttons & (U_JPAD | D_JPAD | L_JPAD | R_JPAD)) {
-    /* Treat the D-pad as full analog stick input to share movement and collision handling. */
-    const s8 x = (buttons & R_JPAD ? 64 : 0) - (buttons & L_JPAD ? 64 : 0);
-    const s8 y = (buttons & U_JPAD ? 64 : 0) - (buttons & D_JPAD ? 64 : 0);
-    updateScene(x, y, elapsed);
-  } else if (pad.errno == 0) {
-    updateScene(pad.stick_x, pad.stick_y, elapsed);
-  } else {
-    updateScene(0, 0, elapsed);
+  const RoundState state = getRoundState();
+  if (state == ROUND_PAUSED) {
+    updatePauseMenu(pressed, y);
+    return;
   }
+
+  /* Change the round state only on a new button press. */
+  if (pressed & START_BUTTON) {
+    if (state == ROUND_PLAYING) {
+      /* Account for the final active retrace before deciding whether the round can be paused. */
+      updateScene(x, y, elapsed);
+      if (getRoundState() == ROUND_PLAYING) {
+        quitSelected = false;
+        pauseRound();
+      }
+    } else {
+      startRound();
+    }
+    return;
+  }
+
+  if ((pressed & U_CBUTTONS) && state != ROUND_READY) {
+    cycleCamera();
+  }
+  updateScene(x, y, elapsed);
+}
+
+/* NuSystem calls this function at vertical retrace.
+ * Wait for the previous frame to finish before reusing the display list.
+ */
+static void
+onRetrace(u32 pendingTasks)
+{
+  /* Keep tracking elapsed time while paused or while the previous frame is rendering.
+   * Time spent in the pause menu must not count toward the round when it resumes.
+   */
+  const OSTime now = osGetTime();
+  const u64 elapsed = OS_CYCLES_TO_USEC(now - lastRetrace);
+  lastRetrace = now;
+  updateControls(elapsed);
 
   /* Only change graphics data once the previous graphics task has finished. */
   if (pendingTasks != 0) {
@@ -96,14 +144,17 @@ onRetrace(u32 pendingTasks)
   /* Keep the 3D scene out of the HUD text areas, even when the camera zooms in. */
   const RoundState state = getRoundState();
   const u32 sceneTop = state == ROUND_READY ? 52 : 44;
-  const u32 sceneBottom = state == ROUND_PLAYING ? SCREEN_HEIGHT : SCREEN_HEIGHT - 32;
+  const u32 sceneBottom = state == ROUND_READY || state == ROUND_OVER ? SCREEN_HEIGHT - 32 : SCREEN_HEIGHT;
   gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, sceneTop, SCREEN_WIDTH, sceneBottom);
   commands = drawScene(commands);
+  if (state == ROUND_PAUSED) {
+    commands = drawPausePanel(commands);
+  }
 
   gDPFullSync(commands++);
   gSPEndDisplayList(commands++);
 
   /* The swap callback adds the HUD to the finished scene before presenting it. */
-  prepareHud();
+  prepareHud(quitSelected);
   nuGfxTaskStart(displayList, (u32)(commands - displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX2, NU_SC_SWAPBUFFER);
 }
