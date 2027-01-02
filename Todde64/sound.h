@@ -4,5 +4,6 @@
 
 void initSound(void);
 void playLaserSound(void);
+void playFishSound(void);
 
 #endif

@@ -500,6 +500,7 @@ updateRound(s8 stickX, s8 stickY, u64 elapsed, f32 seconds)
 
   if (collectPickup(toddeX, toddeZ)) {
     score += 200;
+    playFishSound();
     pounceTodde();
   }
 }

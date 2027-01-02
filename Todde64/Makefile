@@ -107,7 +107,7 @@ run: $(ROM)
 	@$(BINDIR)/gopher64 $(ROM)
 
 run-cen64: $(ROM)
-	@cen64 -multithread -noaudio $(PIFDATA) $(ROM)
+	@cen64 -multithread $(PIFDATA) $(ROM)
 
 debug: $(ROM) $(ELF)
 	@cen64 -debug localhost:8080 $(PIFDATA) $(ROM)
