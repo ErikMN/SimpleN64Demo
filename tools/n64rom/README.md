@@ -30,7 +30,11 @@ Run `demo.n64` in an emulator or on your N64. Open `demo.out` in GDB to debug th
 ## What goes in a spec?
 
 This spec puts `boot.o` in a segment named `boot`.
-When the ROM boots, the startup code sets up the stack and then jumps to the `boot` function or label in that object.
+The `entry boot` directive selects the function or assembly label where the program begins.
+The startup code sets up the stack and jumps there without setting a return address.
+The `boot` function must never return. The [plain demo](../../SimpleN64Demo/main.c#L60-L69)
+starts a thread and then stays in an infinite loop.
+
 The wave lists which segments to link together. This one includes only the BOOT segment.
 
 ```c
