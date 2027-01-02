@@ -494,7 +494,8 @@ def main():
         sdk_build_cmd = [*cmd, sdk_flags]
         if args.linux_sdk and any(source.is_relative_to(sdk) for source, _, _ in cases):
             if archive := sdk_libgcc(toolchain / "tools/bin", env):
-                sdk_build_cmd.append(f"N64_LIBGCC={archive}")
+                # The patched Make recipes expand N64_LIBGCC directly on the linker command line.
+                sdk_build_cmd.append(f"N64_LIBGCC={shlex.quote(str(archive))}")
         for index, (source, specs, label) in enumerate(cases, 1):
             if source.is_relative_to(sdk):
                 directory = sdk_copy / source.relative_to(sdk)
