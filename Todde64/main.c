@@ -2,6 +2,7 @@
 #include <nusys.h>
 
 #include "scene.h"
+#include "hud.h"
 
 /* One display list is enough while the previous graphics tasks are complete. */
 static Gfx displayList[64];
@@ -19,6 +20,7 @@ mainproc(void *unused)
   (void)unused;
 
   nuGfxInit();
+  nuGfxSwapCfbFuncSet(presentHud);
   nuContInit();
   initScene();
   lastRetrace = osGetTime();
@@ -26,33 +28,8 @@ mainproc(void *unused)
   nuGfxDisplayOn();
 }
 
-/* Update the console overlay once per rendered frame. */
-static void
-drawHud(void)
-{
-  nuDebConClear(0);
-  nuDebConTextPos(0, 16, 2);
-  nuDebConCPuts(0, "TODDE64");
-  nuDebConTextPos(0, 14, 3);
-  nuDebConCPuts(0, "LASER CHASE");
-  nuDebConTextPos(0, 2, 4);
-  nuDebConPrintf(0, "SCORE %04u", getScore());
-  nuDebConTextPos(0, 29, 4);
-  nuDebConPrintf(0, "TIME %02u", getTimeLeft());
-
-  if (getRoundState() == ROUND_READY) {
-    nuDebConTextPos(0, 13, 27);
-    nuDebConCPuts(0, "PRESS START");
-  } else if (getRoundState() == ROUND_OVER) {
-    nuDebConTextPos(0, 15, 26);
-    nuDebConCPuts(0, "ROUND OVER");
-    nuDebConTextPos(0, 13, 27);
-    nuDebConCPuts(0, "PRESS START");
-  }
-}
-
 /* NuSystem calls this function at vertical retrace.
- * Wait for both tasks from the previous frame before reusing the display list.
+ * Wait for the previous frame to finish before reusing the display list.
  */
 static void
 onRetrace(u32 pendingTasks)
@@ -116,19 +93,15 @@ onRetrace(u32 pendingTasks)
   gDPFillRectangle(commands++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
   gDPPipeSync(commands++);
 
-  /* Keep the 3D scene out of the console's text areas, even when the camera zooms in. */
+  /* Keep the 3D scene out of the HUD text areas, even when the camera zooms in. */
   const u32 sceneBottom = getRoundState() == ROUND_PLAYING ? SCREEN_HEIGHT : SCREEN_HEIGHT - 32;
   gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, 44, SCREEN_WIDTH, sceneBottom);
   commands = drawScene(commands);
 
-  /* Restore the full screen for the console overlay. */
-  gDPPipeSync(commands++);
-  gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
   gDPFullSync(commands++);
   gSPEndDisplayList(commands++);
 
-  /* Submit the scene, then draw the console text and present the frame. */
-  nuGfxTaskStart(displayList, (u32)(commands - displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX2, NU_SC_NOSWAPBUFFER);
-  drawHud();
-  nuDebConDisp(NU_SC_SWAPBUFFER);
+  /* The swap callback adds the HUD to the finished scene before presenting it. */
+  prepareHud();
+  nuGfxTaskStart(displayList, (u32)(commands - displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX2, NU_SC_SWAPBUFFER);
 }
