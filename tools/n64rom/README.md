@@ -126,9 +126,21 @@ None of the pairs were byte-for-byte identical.
 
 ### Hardware tests
 
-Both optimized project demos booted and responded to controls on a PAL N64 using a 64drive.
-A separate test build also played audio on that console.
-Clean rendering and multi-wave behavior still need to be checked on hardware.
+Tests on a PAL N64 using a 64drive confirmed that the project demos boot and respond to controls.
+A separate test build played audio, and Todde64 rendered its title screen and interactive 3D scene.
+
+The SDK `overlay` demo rendered its textured overlay, confirming multi-wave ROM layout and loading on hardware.
+The NuSystem `nu0` demo also rendered correctly.
+`nu1`, `nu2` and `nuoverlay` initially displayed blank screens.
+The same `nu1` object code produced a white screen with both n64rom and the original MILD 1.01 and MAKEMASK 2.02.
+With the debug console task and debug print removed, `nu1` rendered and responded to controls.
+`nuoverlay` switched between its two overlays after removing the debug display tasks and adjusting task scheduling.
+These tests used temporary SDK copies with PAL video mode selected. No changes were needed in n64rom.
+
+CCBL needed its RAW font segment’s `after` directive removed and `-fno-toplevel-reorder` to preserve model pointers.
+It rendered in CEN64 but still displayed a black screen on hardware.
+The hardware failure remains unresolved. Audio in `nuoverlay` was not verified, and `nu2` was not retested.
+A successful SDK build sweep verifies ROM structure, not whether every demo runs correctly on hardware.
 
 ### What does MILD stand for?
 
