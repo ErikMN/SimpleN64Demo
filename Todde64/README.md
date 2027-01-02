@@ -7,7 +7,7 @@ Press Start to begin a 30-second round.
 Move Todde with the analog stick or D-pad and catch the laser dot to earn 100 points.
 Collect the golden fish treat for 200 bonus points when it appears during the round.
 Press C-Up to cycle through far, medium and close camera views.
-The medium and close views follow Todde.
+The medium and close views follow Todde, and the medium view is selected by default.
 Press Start during a round to open the pause menu.
 Use the D-pad or analog stick to select Resume, How to play or Quit, then press A to confirm.
 How to play shows the controls and objectives while the round is paused.

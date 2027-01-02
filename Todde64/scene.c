@@ -47,6 +47,7 @@
 #define OVERVIEW_Z 0.0F
 #define CAMERA_HEIGHT 70.0F
 #define CAMERA_FOLLOW_SPEED 5.0F
+#define CAMERA_MEDIUM_ZOOM 0.55F
 
 /* Todde's physical body is smaller than the camera-facing sprite. */
 #define TODDE_RADIUS 20.0F
@@ -122,10 +123,10 @@ static Mtx projection;
 static Mtx view;
 static u16 perspectiveNorm;
 static f32 camera[4][4];
-static f32 cameraX = OVERVIEW_X;
-static f32 cameraZ = OVERVIEW_Z;
-static f32 cameraZoom = 1.0F;
-static CameraMode cameraMode = CAMERA_FAR;
+static f32 cameraX = TODDE_START_X;
+static f32 cameraZ = TODDE_START_Z;
+static f32 cameraZoom = CAMERA_MEDIUM_ZOOM;
+static CameraMode cameraMode = CAMERA_MEDIUM;
 static f32 toddeX = TODDE_START_X;
 static f32 toddeZ = TODDE_START_Z;
 static unsigned score;
@@ -330,7 +331,7 @@ updateCamera(f32 seconds)
 {
   static const f32 zoomLevels[] = {
     [CAMERA_FAR] = 1.0F,
-    [CAMERA_MEDIUM] = 0.55F,
+    [CAMERA_MEDIUM] = CAMERA_MEDIUM_ZOOM,
     [CAMERA_CLOSE] = 0.32F,
   };
   const bool followCamera = cameraMode != CAMERA_FAR;
@@ -462,10 +463,10 @@ void
 returnToTitle(void)
 {
   resetRound();
-  cameraMode = CAMERA_FAR;
-  cameraX = OVERVIEW_X;
-  cameraZ = OVERVIEW_Z;
-  cameraZoom = 1.0F;
+  cameraMode = CAMERA_MEDIUM;
+  cameraX = TODDE_START_X;
+  cameraZ = TODDE_START_Z;
+  cameraZoom = CAMERA_MEDIUM_ZOOM;
   roundState = ROUND_READY;
 }
 
