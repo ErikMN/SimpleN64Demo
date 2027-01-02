@@ -22,6 +22,15 @@ mainproc(void *unused)
   (void)unused;
 
   nuGfxInit();
+
+  /* NOTE: NuSystem defaults to NTSC even on a PAL console.
+   * Select the PAL video mode and restore the filters reset by osViSetMode().
+   */
+  if (osTvType == OS_TV_PAL) {
+    osViSetMode(&osViModeTable[OS_VI_PAL_LAN1]);
+    osViSetSpecialFeatures(OS_VI_DITHER_FILTER_ON | OS_VI_GAMMA_OFF | OS_VI_GAMMA_DITHER_OFF | OS_VI_DIVOT_ON);
+  }
+
   nuGfxSwapCfbFuncSet(presentHud);
   nuContInit();
   initScene();
