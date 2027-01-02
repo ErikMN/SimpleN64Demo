@@ -28,7 +28,7 @@ fn main() -> ExitCode {
         Some("makemask.exe") => Some("makemask"),
         name => name,
     };
-    if help::requested(&args) || (args.is_empty() && name != Some("makemask")) {
+    if help::requested(&args) {
         help::overview(name);
         return ExitCode::SUCCESS;
     }
@@ -48,7 +48,8 @@ fn main() -> ExitCode {
 
 fn run(args: Vec<OsString>) -> Result<(), String> {
     let Some((command, options)) = args.split_first() else {
-        return Err("expected a command. See 'n64rom --help'".into());
+        help::overview(None);
+        return Ok(());
     };
     if help::requested(options) {
         return help::command(command);

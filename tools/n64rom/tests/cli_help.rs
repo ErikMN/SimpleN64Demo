@@ -68,6 +68,16 @@ fn build_help_shows_real_options_and_legacy_defaults() {
 }
 
 #[test]
+fn mild_fails_when_the_spec_argument_is_missing() {
+    for name in ["mild", "mild.exe"] {
+        let (ok, stdout, stderr) = run(name, &[]);
+        assert!(!ok);
+        assert!(stdout.is_empty());
+        assert!(stderr.contains("build needs a spec file"));
+    }
+}
+
+#[test]
 fn checksum_help_describes_in_place_changes() {
     for stdout in [
         help("n64rom", &["fix-header", "--help"]),
