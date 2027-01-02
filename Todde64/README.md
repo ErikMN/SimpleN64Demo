@@ -9,8 +9,9 @@ Collect the golden fish treat for 200 bonus points when it appears during the ro
 Press C-Up to cycle through far, medium and close camera views.
 The medium and close views follow Todde.
 Press Start during a round to open the pause menu.
-Use the D-pad or analog stick to select Resume or Quit, then press A to confirm.
-Press Start in the pause menu to resume directly.
+Use the D-pad or analog stick to select Resume, How to play or Quit, then press A to confirm.
+How to play shows the controls and objectives while the round is paused.
+Press B to return to the pause menu or Start to resume directly.
 Quit returns to the title screen.
 Press Start again after the round ends to play another round.
 

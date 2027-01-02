@@ -9,7 +9,8 @@
 static Gfx displayList[64];
 static OSTime lastRetrace;
 static u16 previousButtons;
-static bool quitSelected;
+static PauseMenu pauseMenu;
+static int previousMenuDirection;
 
 static void onRetrace(u32 pendingTasks);
 
@@ -39,23 +40,41 @@ mainproc(void *unused)
   nuGfxDisplayOn();
 }
 
-/* Use either the D-pad or analog stick to select a menu option. */
+/* Use either the D-pad or analog stick to move one step through the menu.
+ * Require a new direction so holding a button or stick cannot skip an option.
+ */
 static void
 updatePauseMenu(u16 pressed, s8 y)
 {
-  if (y > 32) {
-    quitSelected = false;
-  } else if (y < -32) {
-    quitSelected = true;
-  }
+  const int direction = y > 32 ? -1 : y < -32 ? 1 : 0;
+  const bool moved = direction != previousMenuDirection;
+  previousMenuDirection = direction;
 
   if (pressed & START_BUTTON) {
     resumeRound();
-  } else if (pressed & A_BUTTON) {
-    if (quitSelected) {
-      returnToTitle();
-    } else {
+    return;
+  }
+
+  if (pauseMenu == PAUSE_HELP_SCREEN) {
+    if (pressed & B_BUTTON) {
+      pauseMenu = PAUSE_HELP;
+    }
+    return;
+  }
+
+  if (moved && direction < 0 && pauseMenu > PAUSE_RESUME) {
+    --pauseMenu;
+  } else if (moved && direction > 0 && pauseMenu < PAUSE_QUIT) {
+    ++pauseMenu;
+  }
+
+  if (pressed & A_BUTTON) {
+    if (pauseMenu == PAUSE_RESUME) {
       resumeRound();
+    } else if (pauseMenu == PAUSE_HELP) {
+      pauseMenu = PAUSE_HELP_SCREEN;
+    } else {
+      returnToTitle();
     }
   }
 }
@@ -93,7 +112,8 @@ updateControls(u64 elapsed)
       /* Account for the final active retrace before deciding whether the round can be paused. */
       updateScene(x, y, elapsed);
       if (getRoundState() == ROUND_PLAYING) {
-        quitSelected = false;
+        pauseMenu = PAUSE_RESUME;
+        previousMenuDirection = y > 32 ? -1 : y < -32 ? 1 : 0;
         pauseRound();
       }
     } else {
@@ -157,13 +177,13 @@ onRetrace(u32 pendingTasks)
   gDPSetScissor(commands++, G_SC_NON_INTERLACE, 0, sceneTop, SCREEN_WIDTH, sceneBottom);
   commands = drawScene(commands);
   if (state == ROUND_PAUSED) {
-    commands = drawPausePanel(commands);
+    commands = drawPausePanel(commands, pauseMenu);
   }
 
   gDPFullSync(commands++);
   gSPEndDisplayList(commands++);
 
   /* The swap callback adds the HUD to the finished scene before presenting it. */
-  prepareHud(quitSelected);
+  prepareHud(pauseMenu);
   nuGfxTaskStart(displayList, (u32)(commands - displayList) * sizeof(Gfx), NU_GFX_UCODE_F3DEX2, NU_SC_SWAPBUFFER);
 }

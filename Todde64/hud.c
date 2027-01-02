@@ -63,7 +63,7 @@ static const u8 glyphs[128][GLYPH_HEIGHT] = {
 static char scoreText[17];
 static char timeText[16];
 static RoundState hudRoundState;
-static bool hudQuitSelected;
+static PauseMenu hudPauseMenu;
 
 /******************************************************************************/
 
@@ -120,14 +120,18 @@ drawGameHud(volatile u16 *pixels)
 
 /* Draw the menu background with the RDP after rendering the room. */
 Gfx *
-drawPausePanel(Gfx *commands)
+drawPausePanel(Gfx *commands, PauseMenu menu)
 {
   const u32 color = GPACK_RGBA5551(24, 32, 48, 1);
   gDPPipeSync(commands++);
   gDPSetCycleType(commands++, G_CYC_FILL);
   gDPSetRenderMode(commands++, G_RM_NOOP, G_RM_NOOP2);
   gDPSetFillColor(commands++, (color << 16) | color);
-  gDPFillRectangle(commands++, 70, 70, 249, 169);
+  if (menu == PAUSE_HELP_SCREEN) {
+    gDPFillRectangle(commands++, 16, 52, 303, 223);
+  } else {
+    gDPFillRectangle(commands++, 52, 64, 267, 176);
+  }
   return commands;
 }
 
@@ -135,20 +139,34 @@ drawPausePanel(Gfx *commands)
 static void
 drawPauseMenu(volatile u16 *pixels)
 {
-  drawText(pixels, 115, 82, 2, "PAUSED", TEXT_CYAN);
-  drawText(pixels, 115, 110, 2, "RESUME", hudQuitSelected ? TEXT_WHITE : TEXT_GOLD);
-  drawText(pixels, 131, 140, 2, "QUIT", hudQuitSelected ? TEXT_GOLD : TEXT_WHITE);
-  drawText(pixels, 91, hudQuitSelected ? 140 : 110, 2, ">", TEXT_GOLD);
+  drawText(pixels, 115, 73, 2, "PAUSED", TEXT_CYAN);
+  drawText(pixels, 92, 96, 2, "RESUME", hudPauseMenu == PAUSE_RESUME ? TEXT_GOLD : TEXT_WHITE);
+  drawText(pixels, 92, 122, 2, "HOW TO PLAY", hudPauseMenu == PAUSE_HELP ? TEXT_GOLD : TEXT_WHITE);
+  drawText(pixels, 92, 148, 2, "QUIT", hudPauseMenu == PAUSE_QUIT ? TEXT_GOLD : TEXT_WHITE);
+  drawText(pixels, 68, 96 + hudPauseMenu * 26, 2, ">", TEXT_GOLD);
+}
+
+/* The round remains paused while the player reads the controls and objectives. */
+static void
+drawHelp(volatile u16 *pixels)
+{
+  drawText(pixels, 75, 60, 2, "HOW TO PLAY", TEXT_CYAN);
+  drawText(pixels, 51, 84, 2, "STICK OR D-PAD", TEXT_WHITE);
+  drawText(pixels, 67, 104, 2, "C-UP TO ZOOM", TEXT_WHITE);
+  drawText(pixels, 43, 126, 2, "30 SECOND ROUND", TEXT_WHITE);
+  drawText(pixels, 35, 146, 2, "LASER 100 POINTS", TEXT_GOLD);
+  drawText(pixels, 43, 166, 2, "FISH 200 POINTS", TEXT_GOLD);
+  drawText(pixels, 115, 196, 2, "B BACK", TEXT_CYAN);
 }
 
 /* Snapshot the HUD before submitting its scene so it always matches the rendered frame. */
 void
-prepareHud(bool quitSelected)
+prepareHud(PauseMenu menu)
 {
   sprintf(scoreText, "SCORE %04u", getScore());
   sprintf(timeText, "TIME %02u", getTimeLeft());
   hudRoundState = getRoundState();
-  hudQuitSelected = quitSelected;
+  hudPauseMenu = menu;
 }
 
 /* NuSystem calls this after the RDP finishes the frame, just before presenting it.
@@ -166,7 +184,11 @@ presentHud(void *gfxTask)
   } else {
     drawGameHud(pixels);
     if (hudRoundState == ROUND_PAUSED) {
-      drawPauseMenu(pixels);
+      if (hudPauseMenu == PAUSE_HELP_SCREEN) {
+        drawHelp(pixels);
+      } else {
+        drawPauseMenu(pixels);
+      }
     }
   }
 
