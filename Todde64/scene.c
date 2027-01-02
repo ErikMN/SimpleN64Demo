@@ -5,6 +5,7 @@
 #include "laser.h"
 #include "pickup.h"
 #include "todde.h"
+#include "sound.h"
 
 /* World coordinates are in centimeters. X and Z span the floor, and Y points up. */
 #define TILE_WIDTH 60
@@ -493,6 +494,7 @@ updateRound(s8 stickX, s8 stickY, u64 elapsed, f32 seconds)
 
   if (catchLaser(toddeX, toddeZ)) {
     score += 100;
+    playLaserSound();
     pounceTodde();
   }
 

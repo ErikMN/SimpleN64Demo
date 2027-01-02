@@ -4,6 +4,7 @@
 
 #include "scene.h"
 #include "hud.h"
+#include "sound.h"
 
 /* One display list is enough while the previous graphics tasks are complete. */
 static Gfx displayList[64];
@@ -34,6 +35,7 @@ mainproc(void *unused)
 
   nuGfxSwapCfbFuncSet(presentHud);
   nuContInit();
+  initSound();
   initScene();
   lastRetrace = osGetTime();
   nuGfxFuncSet(onRetrace);

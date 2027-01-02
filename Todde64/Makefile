@@ -62,7 +62,7 @@ override CPPFLAGS += $(N64_CPPFLAGS)
 # ROM layout and build rules
 
 # The SDK supplies nusys.o. Keep it out of CODE_OBJECTS so clean preserves it.
-CODE_SOURCES = main.c scene.c kitchen.c todde.c laser.c pickup.c hud.c
+CODE_SOURCES = main.c scene.c kitchen.c todde.c laser.c pickup.c hud.c sound.c
 CODE_OBJECTS = $(CODE_SOURCES:.c=.o)
 HEADERS = $(wildcard *.h)
 
