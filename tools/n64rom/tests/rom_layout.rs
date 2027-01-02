@@ -281,9 +281,13 @@ beginwave name "demo" include "boot" include "first" include "second" endwave
     assert_eq!(&rom[first..first + 4], &[0x11, 0x22, 0x33, 0x44]);
     assert_eq!(&rom[second..second + 4], &[0x55, 0x66, 0x77, 0x88]);
 
+    let result = dir.run(mild.to_str().unwrap(), &[&["-o"][..], &build].concat());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("warning: memory overlap"));
+    stdout(result);
+    assert_eq!(fs::read(dir.0.join("demo.n64")).unwrap(), rom);
+
     for (command, prefix) in [
         (tool, &["build", "-o"][..]),
-        (mild.to_str().unwrap(), &["-o"][..]),
         (mild.to_str().unwrap(), &["-w"][..]),
     ] {
         let result = dir.run(command, &[prefix, &build].concat());

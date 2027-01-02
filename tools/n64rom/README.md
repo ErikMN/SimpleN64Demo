@@ -91,9 +91,11 @@ They do not change the SDK files.
 The `mild` entry point accepts the common ROM build options, including `-m` for a linker map.
 Without `-e`, it appends `.out` to the first wave name and writes the ELF in the current directory.
 For example, a wave named `simple` produces `simple.out` even if the ROM has a different name.
-Like KMC MILD, it warns about overlapping RAM addresses without stopping the build.
-The native `n64rom build` command rejects overlaps by default.
-Pass `-o` to either command for intentional overlays that share RAM but are loaded at different times.
+
+Overlays can share RAM when the program loads them at different times.
+Like KMC MILD, `mild` warns about overlapping RAM addresses and continues the build.
+Use `mild -w` to suppress these warnings. MILD accepts `-o` for compatibility and ignores it.
+The native `n64rom build` command rejects overlaps by default. Use `n64rom build -o` to allow them.
 
 The `makemask` entry point accepts big-endian ROMs with the installed `boot.6102` or the original
 MILD 1.01 boot code. It uses `sha256sum` to identify the original boot code before replacing it with

@@ -142,6 +142,8 @@ fn parse_build_options(args: &[OsString], legacy: bool) -> Result<BuildOptions, 
             Some("-DD64") => return Err("64DD disk images are not supported (-DD64)".into()),
             // GNU ld already fails on unresolved symbols, as requested by MILD's -E.
             Some("-E") if legacy => {}
+            // MILD 1.01 accepts -o for compatibility. Only -w silences overlap warnings.
+            Some("-o") if legacy => {}
             Some("-w") if legacy => overlap = elf::RamOverlap::Ignore,
             Some(flag) if legacy && flag.len() > 2 && flag.starts_with("-r") => {
                 rom_file = Some(PathBuf::from(&flag[2..]));

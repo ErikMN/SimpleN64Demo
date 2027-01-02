@@ -89,14 +89,15 @@ fn build(legacy: bool) {
             "fails",
         )
     };
-    let legacy_options = if legacy {
+    let mode_options = if legacy {
         concat!(
             "  -E                  Stop on unresolved symbols (already the default)\n",
-            "  -w                  Allow intentional RAM overlap without warnings\n",
+            "  -o                  Accepted for compatibility, has no effect\n",
+            "  -w                  Suppress RAM overlap warnings\n",
             "\n-r, -e, and -s also accept attached values, such as -s9.\n",
         )
     } else {
-        ""
+        "  -o                  Allow intentional RAM overlap without warnings\n"
     };
     println!(
         "Usage: {name} {outputs} [options] <spec>\n\n\
@@ -107,8 +108,7 @@ fn build(legacy: bool) {
          \x20 -e <elf>            Write the linked ELF to this path{elf}\n\
          \x20 -s <megabits>       Pad the ROM to at least this size\n\
          \x20 -m                  Print the linker map\n\
-         \x20 -o                  Allow intentional RAM overlap without warnings\n\
-         {CPP_OPTIONS}\n{legacy_options}\n\
+         {CPP_OPTIONS}\n{mode_options}\n\
          With overlapping RAM addresses, the build {overlap} by default.\n\
          A multi-wave spec writes one ELF per wave beside the -e file.\n\
          The -e file contains the first wave's ELF.\n\
